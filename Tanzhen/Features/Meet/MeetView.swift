@@ -1,0 +1,882 @@
+import SwiftUI
+import UIKit
+
+/// 「遇见」是已登录探真人共享的公开片刻流。
+/// 是否同频不改变公开片刻的可见性；任一方向拉黑后，双方才不再互相看见。
+struct MeetView: View {
+    @EnvironmentObject private var session: Session
+    @Binding var selectedTab: AppTab
+    @Binding var pendingReplyID: Int
+    @Binding var pendingIntent: String
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(TodayEncounterPause.storageKey) private var encounterPauseDays = Data()
+    @StateObject private var vm = EncounterVM()
+    @State private var composing = false
+    @State private var resumedReply: GuestReplyHandoff?
+    @State private var currentDay = Date()
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.C.bg.ignoresSafeArea()
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: Theme.S.lg) {
+                        if encounterIsPaused {
+                            pausedContent
+                        } else {
+                            SlowQuestionBanner()
+                            momentPool
+                            if needsIntroductionCard { introductionPrompt }
+                        }
+                    }
+                    .padding(.horizontal, Theme.S.screenH)
+                    .padding(.bottom, Theme.S.huge)
+                }
+                .refreshable { await reload() }
+            }
+            .navigationTitle("遇见")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        composing = true
+                    } label: {
+                        Label("写片刻", systemImage: "square.and.pencil")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .buttonStyle(ToolbarActionButtonStyle())
+                    .accessibilityLabel("写下一段片刻")
+                }
+            }
+            .sheet(isPresented: $composing) {
+                ComposeView(defaultMood: nil) {
+                    Task { await reload() }
+                }
+            }
+            .navigationDestination(item: $resumedReply) { reply in
+                if reply.intent.isEmpty {
+                    GuestAuthorHandoffView(postID: reply.postID)
+                } else {
+                    PostDetailView(
+                        postId: reply.postID, source: .encounter, focusReplyOnAppear: true,
+                        allowCachedContent: false, guestReplyIntent: reply.intent
+                    )
+                }
+            }
+        }
+        .task(id: session.me?.id) { await reload() }
+        .task(id: pendingReplyID) {
+            guard pendingReplyID > 0 else { return }
+            resumedReply = GuestReplyHandoff(postID: pendingReplyID, intent: pendingIntent)
+            pendingReplyID = 0
+            pendingIntent = ""
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in currentDay = Date() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { currentDay = Date() }
+        }
+    }
+
+    private var encounterIsPaused: Bool {
+        TodayEncounterPause.isActive(for: session.me?.id, in: encounterPauseDays, now: currentDay)
+    }
+
+    private var pausedContent: some View {
+        VStack(alignment: .leading, spacing: Theme.S.md) {
+            Text("今日已满").font(Theme.F.heading)
+            Text("遇见已暂停，明天会自动恢复。")
+                .font(Theme.F.caption)
+                .foregroundStyle(Theme.C.textMuted)
+            Button("恢复遇见") {
+                guard let ownerID = session.me?.id else { return }
+                encounterPauseDays = TodayEncounterPause.setting(false, for: ownerID, in: encounterPauseDays, now: currentDay)
+                Task { await reload() }
+            }
+            .buttonStyle(OutlineButtonStyle())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    @ViewBuilder
+    private var momentPool: some View {
+        if vm.loading && visibleTimelinePosts.isEmpty && !vm.hasSnapshot {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(.top, Theme.S.huge)
+        } else if let error = vm.poolError, visibleTimelinePosts.isEmpty, !vm.hasSnapshot {
+            loadError(error)
+        } else if visibleTimelinePosts.isEmpty {
+            emptyState
+            if let error = vm.poolError {
+                refreshError(error)
+            }
+        } else {
+            ForEach(visibleTimelinePosts) { post in
+                timelinePost(post)
+            }
+
+            if let error = vm.poolError {
+                refreshError(error)
+            }
+
+            Text("今天先读到这里。这里没有热榜，也不需要一直往下刷。")
+                .font(Theme.F.caption)
+                .foregroundStyle(Theme.C.textMuted)
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .padding(.vertical, Theme.S.xl)
+        }
+    }
+
+    @ViewBuilder
+    private func timelinePost(_ post: Post) -> some View {
+        if vm.isOwn(post) {
+            EncounterPostCard(post: post, allowsAvatarNavigation: false, isOwn: true) {
+                Task { await vm.deleteOwnPost(post) }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: Theme.S.sm) {
+                EncounterPostCard(post: post)
+
+                if let reasons = post.matchReasons?.filter({ !$0.isEmpty }), !reasons.isEmpty {
+                    Label(
+                        L10n.format("推荐给你：%@", reasons.map { L10n.string($0) }.joined(separator: " · ")),
+                        systemImage: "leaf"
+                    )
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                        .padding(.horizontal, Theme.S.sm)
+                }
+            }
+        }
+    }
+
+    private var needsIntroductionCard: Bool {
+        session.me?.needsRegistrationCard == true
+    }
+
+    private var introductionPrompt: some View {
+        VStack(alignment: .leading, spacing: Theme.S.md) {
+            Label("也留一张认识卡吧", systemImage: "person.text.rectangle")
+                .font(Theme.F.name)
+                .foregroundStyle(Theme.C.text)
+            Text("片刻让人读到你的此刻；认识卡让想靠近的人知道该怎样和你相处。")
+                .font(Theme.F.caption)
+                .foregroundStyle(Theme.C.textMuted)
+                .lineSpacing(4)
+            Button("去填写认识卡") {
+                selectedTab = .profile
+            }
+            .buttonStyle(OutlineButtonStyle())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private func loadError(_ error: String) -> some View {
+        VStack(spacing: Theme.S.md) {
+            Text(L10n.string(error))
+                .font(Theme.F.body)
+                .foregroundStyle(Theme.C.textMuted)
+                .multilineTextAlignment(.center)
+            Button("重试") { Task { await reload() } }
+                .buttonStyle(OutlineButtonStyle())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, Theme.S.huge)
+    }
+
+    private func refreshError(_ error: String) -> some View {
+        HStack(spacing: Theme.S.sm) {
+            Text(L10n.format("有些片刻暂时没加载出来：%@", error))
+                .font(Theme.F.tiny)
+                .foregroundStyle(Theme.C.textMuted)
+            Spacer()
+            Button("重试") { Task { await reload() } }
+                .font(Theme.F.caption)
+                .foregroundStyle(Theme.C.accent)
+        }
+        .card(padding: Theme.S.md)
+    }
+
+    private func reload() async {
+        guard let ownerID = session.me?.id else { return }
+        await vm.load(ownerID: ownerID)
+    }
+
+    private var visibleTimelinePosts: [Post] {
+        vm.timelinePosts.filter { !session.locallyBlockedUserIDs.contains($0.userId) }
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: Theme.S.sm) {
+            Text("这里暂时很安静。")
+                .font(Theme.F.body)
+                .foregroundStyle(Theme.C.text)
+            Text("不是每一刻都需要被立刻看见。晚一点再来，或先写下属于你的这一刻。")
+                .font(Theme.F.caption)
+                .foregroundStyle(Theme.C.textMuted)
+                .lineSpacing(4)
+            Button("写下一段片刻") { composing = true }
+                .buttonStyle(OutlineButtonStyle())
+                .padding(.top, Theme.S.xs)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+        .padding(.top, Theme.S.lg)
+    }
+}
+
+struct GuestReplyHandoff: Hashable {
+    let postID: Int
+    let intent: String
+}
+
+struct GuestEncounterView: View {
+    let onSignIn: () -> Void
+    let onProfile: (Int) -> Void
+    let onReply: (Int) -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var moments: [GuestMoment] = []
+    @State private var loading = true
+    @State private var failed = false
+    @State private var loadGeneration = 0
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.S.lg) {
+                    SlowQuestionBanner()
+
+                    if loading {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else if failed {
+                        Text("访客片刻暂时无法加载。")
+                            .font(Theme.F.body)
+                            .foregroundStyle(Theme.C.textSoft)
+                        Button("重试") { Task { await load() } }
+                            .buttonStyle(OutlineButtonStyle())
+                    } else if moments.isEmpty {
+                        Text("暂时没有向访客开放的片刻。")
+                            .font(Theme.F.body)
+                            .foregroundStyle(Theme.C.textSoft)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .card()
+                    } else {
+                        ForEach(moments) { moment in
+                            momentCard(moment)
+                        }
+                    }
+                }
+                .padding(.horizontal, Theme.S.screenH)
+                .padding(.bottom, Theme.S.huge)
+            }
+            .background(Theme.C.bg.ignoresSafeArea())
+            .refreshable { await load() }
+            .navigationTitle("遇见")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("注册或登录", action: onSignIn)
+                        .foregroundStyle(Theme.C.accent)
+                }
+            }
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await load() }
+        }
+    }
+
+    private func momentCard(_ moment: GuestMoment) -> some View {
+        VStack(alignment: .leading, spacing: Theme.S.md) {
+            NavigationLink {
+                VStack(spacing: Theme.S.lg) {
+                    ProfileAvatar(userID: 0, avatarID: moment.authorAvatarID, size: 72)
+                        .accessibilityHidden(true)
+                    Text(moment.authorNickname ?? L10n.string("探真人"))
+                        .font(Theme.F.heading)
+                    Button("登录后可以查看认识卡") { onProfile(moment.id) }
+                        .buttonStyle(PrimaryButtonStyle())
+                }
+                .padding(Theme.S.xl)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background(Theme.C.bg)
+                .navigationTitle("认识卡")
+            } label: {
+                HStack(spacing: Theme.S.md) {
+                    ProfileAvatar(userID: 0, avatarID: moment.authorAvatarID, size: 36)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: Theme.S.xs) {
+                        Text(moment.authorNickname ?? L10n.string("探真人"))
+                            .font(Theme.F.name)
+                        Text(moment.date, style: .relative)
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.textMuted)
+                    }
+                }
+                .foregroundStyle(Theme.C.text)
+            }
+            .buttonStyle(.plain)
+            if !moment.content.isEmpty {
+                Text(moment.content)
+                    .font(Theme.F.body)
+                    .foregroundStyle(Theme.C.text)
+                    .lineSpacing(Theme.bodyLineSpacing)
+            }
+            ForEach(moment.images ?? []) { image in
+                GuestMomentImage(postID: moment.id, imageID: image.id)
+            }
+            Button { onReply(moment.id) } label: {
+                Label("回应", systemImage: "bubble.left")
+                    .reactionChip(active: false)
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        moments = []
+        loading = true
+        failed = false
+        defer { if loadGeneration == generation { loading = false } }
+        do {
+            let result = try await API.shared.guestMoments()
+            guard loadGeneration == generation, !Task.isCancelled else { return }
+            moments = result
+        } catch is CancellationError {
+            return
+        } catch {
+            guard loadGeneration == generation, !Task.isCancelled else { return }
+            failed = true
+        }
+    }
+}
+
+private struct GuestAuthorHandoffView: View {
+    let postID: Int
+    @Environment(\.dismiss) private var dismiss
+    @State private var authorID: String?
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            if let authorID {
+                PublicProfileView(publicId: authorID, requestSource: .encounter)
+            } else if let error {
+                VStack(spacing: Theme.S.md) {
+                    Text(L10n.string(error))
+                    Button("返回") { dismiss() }
+                        .buttonStyle(OutlineButtonStyle())
+                }
+                .padding(Theme.S.lg)
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            do {
+                let post = try await API.shared.post(id: postID).post
+                if let publicID = post.authorPublicId, !publicID.isEmpty {
+                    authorID = publicID
+                } else {
+                    error = "暂时无法查看认识卡"
+                }
+            } catch is CancellationError {
+                return
+            } catch let failure {
+                error = failure.localizedDescription
+            }
+        }
+    }
+}
+
+private struct GuestMomentImage: View {
+    let postID: Int
+    let imageID: Int
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.R.button))
+                    .accessibilityLabel("片刻图片")
+            }
+        }
+        .task(id: imageID) {
+            guard let data = try? await API.shared.guestPostImage(postID: postID, imageID: imageID), !Task.isCancelled else { return }
+            image = TanzhenImageDecoder.decode(data, maximumPixelSize: 1_024)
+        }
+    }
+}
+
+struct EncounterPostCard: View {
+    let post: Post
+    var allowsAvatarNavigation = true
+    var isOwn = false
+    var onDelete: (() -> Void)?
+
+    @EnvironmentObject private var session: Session
+    @AppStorage(SavedMomentsStore.storageKey) private var savedMoments = Data()
+    @State private var understood: Bool
+    @State private var reactionCount: Int
+    @State private var comments: [Response]
+    @State private var sending = false
+    @State private var feedback: String?
+    @State private var showingDeleteConfirmation = false
+
+    init(
+        post: Post,
+        allowsAvatarNavigation: Bool = true,
+        isOwn: Bool = false,
+        onDelete: (() -> Void)? = nil
+    ) {
+        self.post = post
+        self.allowsAvatarNavigation = allowsAvatarNavigation
+        self.isOwn = isOwn
+        self.onDelete = onDelete
+        _understood = State(initialValue: post.hasViewerUnderstood)
+        _reactionCount = State(initialValue: post.actualReactionCount)
+        _comments = State(initialValue: post.visibleComments)
+    }
+
+    private var responseCount: Int { max(post.messageCount ?? 0, comments.count) }
+    private var previewComments: [Response] { EncounterCommentPreview.items(from: comments) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.S.md) {
+            preview
+
+            Divider().background(Theme.C.borderSoft)
+
+            FlowRow(spacing: Theme.S.sm) {
+                Button {
+                    Task { await understand() }
+                } label: {
+                    Label(
+                        reactionCount > 0 ? L10n.format("理解 %lld", Int64(reactionCount)) : L10n.string("理解"),
+                        systemImage: understood ? "heart.fill" : "heart"
+                    )
+                    .reactionChip(active: understood)
+                }
+                .buttonStyle(.plain)
+                .disabled(sending)
+
+                NavigationLink {
+                    detailDestination(focusReply: !isOwn)
+                } label: {
+                    Label(
+                        responseCount > 0 ? L10n.format("回应 %lld", Int64(responseCount)) : L10n.string("回应"),
+                        systemImage: "bubble.left"
+                    )
+                        .reactionChip(active: responseCount > 0)
+                }
+                .buttonStyle(.plain)
+
+                if !isOwn, let ownerID = session.me?.id {
+                    let saved = SavedMomentsStore.ids(for: ownerID, in: savedMoments).contains(post.id)
+                    Button {
+                        savedMoments = SavedMomentsStore.toggling(post.id, for: ownerID, in: savedMoments)
+                    } label: {
+                        Label(L10n.string(saved ? "取消收藏片刻" : "收藏片刻"), systemImage: saved ? "bookmark.fill" : "bookmark")
+                            .labelStyle(.iconOnly)
+                            .reactionChip(active: saved)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if isOwn, onDelete != nil {
+                    Button(role: .destructive) {
+                        showingDeleteConfirmation = true
+                    } label: {
+                        Label("删除", systemImage: "trash")
+                            .reactionChip(isDanger: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if responseCount > 0 {
+                Divider().background(Theme.C.borderSoft)
+                VStack(alignment: .leading, spacing: Theme.S.sm) {
+                    ForEach(previewComments) { comment in
+                        commentPreview(comment)
+                    }
+
+                    NavigationLink {
+                        detailDestination(focusReply: false)
+                    } label: {
+                        HStack(spacing: Theme.S.xs) {
+                            Text(responseCount > previewComments.count
+                                 ? L10n.format("查看全部 %lld 条回应", Int64(responseCount))
+                                 : L10n.format("查看 %lld 条回应", Int64(responseCount)))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.accent)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if let feedback {
+                Text(L10n.string(feedback))
+                    .font(Theme.F.tiny)
+                    .foregroundStyle(Theme.C.textMuted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+        .onChange(of: post.actualReactionCount) { _, count in
+            reactionCount = count
+        }
+        .onChange(of: post.hasViewerUnderstood) { _, value in
+            understood = value
+        }
+        .onChange(of: post.visibleComments) { _, fresh in
+            comments = fresh
+        }
+        .confirmationDialog("删除这条片刻？", isPresented: $showingDeleteConfirmation, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                onDelete?()
+            }
+        } message: {
+            Text("文字、图片和收到的回应都会删除，无法恢复。")
+        }
+    }
+
+    private func commentPreview(_ comment: Response) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            commentAuthor(comment)
+
+            Text("：")
+                .font(Theme.F.caption)
+                .foregroundStyle(Theme.C.textSoft)
+
+            NavigationLink {
+                detailDestination(focusReply: false)
+            } label: {
+                Text(commentPreviewMessage(comment))
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Theme.C.textSoft)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: Theme.S.sm)
+
+            Text(RelativeTime.of(comment.date))
+                .font(Theme.F.tiny)
+                .foregroundStyle(Theme.C.textMuted)
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
+    private func commentPreviewMessage(_ comment: Response) -> String {
+        if let name = comment.replyToAuthorDisplayName {
+            return L10n.format("回复 %@：%@", name, comment.message ?? "")
+        }
+        return comment.message ?? ""
+    }
+
+    @ViewBuilder
+    private func commentAuthor(_ comment: Response) -> some View {
+        if let publicID = comment.authorPublicId, !publicID.isEmpty {
+            NavigationLink {
+                PublicProfileView(publicId: publicID, requestSource: .encounter)
+            } label: {
+                HStack(spacing: 5) {
+                    ProfileAvatar(userID: comment.userId, avatarID: comment.authorAvatarId, size: 28)
+                    Text(comment.authorDisplayName)
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.accent)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.format("查看 %@ 的认识卡", comment.authorDisplayName))
+        } else {
+            HStack(spacing: 5) {
+                ProfileAvatar(userID: comment.userId, avatarID: comment.authorAvatarId, size: 28)
+                Text(comment.authorDisplayName)
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Theme.C.accent)
+            }
+        }
+    }
+
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: Theme.S.md) {
+                if isOwn {
+                    NavigationLink {
+                        RecordsView(embedded: true)
+                    } label: {
+                        identity
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("进入我的空间")
+                } else if allowsAvatarNavigation, let publicID = post.authorPublicId {
+                    NavigationLink {
+                        PublicProfileView(publicId: publicID, requestSource: .encounter)
+                    } label: {
+                        identity
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.format("查看 %@ 的认识卡", post.authorDisplayName))
+                } else {
+                    identity
+                }
+                Spacer()
+            }
+            .padding(.bottom, Theme.S.md)
+
+            if !post.content.isEmpty {
+                NavigationLink {
+                    detailDestination(focusReply: false)
+                } label: {
+                    Text(post.content)
+                        .font(Theme.F.body)
+                        .foregroundStyle(Theme.C.text)
+                        .lineSpacing(Theme.bodyLineSpacing)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !post.postImages.isEmpty {
+                PostImagesView(postID: post.id, images: post.postImages)
+                    .padding(.top, Theme.S.md)
+            }
+
+        }
+    }
+
+    @ViewBuilder
+    private func detailDestination(focusReply: Bool) -> some View {
+        PostDetailView(
+            postId: post.id,
+            authorPublicId: post.authorPublicId,
+            source: isOwn ? .records : .encounter,
+            focusReplyOnAppear: focusReply
+        )
+    }
+
+    private var identity: some View {
+        HStack(alignment: .top, spacing: Theme.S.md) {
+            ProfileAvatar(
+                userID: post.userId,
+                avatarID: isOwn ? session.me?.avatarId : post.authorAvatarId,
+                size: 40
+            )
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: Theme.S.xs) {
+                    Text(isOwn ? (session.me?.displayName ?? L10n.string("我")) : post.authorDisplayName)
+                        .font(Theme.F.name)
+                        .foregroundStyle(Theme.C.text)
+
+                    if isOwn {
+                        Text("我")
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.accent)
+                            .padding(.vertical, 2)
+                            .padding(.horizontal, 6)
+                            .background(Theme.C.accentSoft)
+                            .clipShape(Capsule())
+                    }
+
+                    if let mood = post.mood, !mood.isEmpty {
+                        Text(L10n.string(mood))
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.textSoft)
+                            .padding(.vertical, 2)
+                            .padding(.horizontal, 7)
+                            .background(Theme.moodColor(for: mood).opacity(0.28))
+                            .clipShape(Capsule())
+                    }
+                }
+                Text(RelativeTime.of(post.date))
+                    .font(Theme.F.tiny)
+                    .foregroundStyle(Theme.C.textMuted)
+            }
+        }
+    }
+
+    private func understand() async {
+        sending = true
+        defer { sending = false }
+        do {
+            if understood {
+                try await API.shared.removeUnderstanding(postId: post.id)
+                understood = false
+                reactionCount = max(0, reactionCount - 1)
+                feedback = L10n.string("已取消理解")
+            } else {
+                _ = try await API.shared.respond(postId: post.id, type: "understand")
+                understood = true
+                reactionCount += 1
+                feedback = L10n.string("已表达理解")
+            }
+        } catch {
+            feedback = error.localizedDescription
+        }
+    }
+
+}
+
+enum EncounterPostPool {
+    static func merged(encounterPosts: [Post], ownPosts: [Post]) -> [Post] {
+        let visibleOwnPosts = ownPosts.filter {
+            $0.visibility == .public
+        }
+        return (encounterPosts + visibleOwnPosts).sorted { left, right in
+            left.createdAt != right.createdAt ? left.createdAt > right.createdAt : left.id > right.id
+        }
+    }
+}
+
+@MainActor
+private final class EncounterVM: ObservableObject {
+    @Published var posts: [Post] = []
+    @Published var ownPosts: [Post] = []
+    @Published var loading = false
+    @Published var error: String?
+    @Published var ownPostsError: String?
+    @Published private(set) var hasSnapshot = false
+    private var activeOwnerID: Int?
+    private var didLoadSnapshot = false
+    private var loadGeneration = 0
+    var timelinePosts: [Post] {
+        EncounterPostPool.merged(encounterPosts: posts, ownPosts: ownPosts)
+    }
+
+    var poolError: String? {
+        error ?? ownPostsError
+    }
+
+    func isOwn(_ post: Post) -> Bool {
+        ownPosts.contains { $0.id == post.id }
+    }
+
+    func load(ownerID: Int) async {
+        guard ownerID > 0 else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
+        if activeOwnerID != ownerID {
+            activeOwnerID = ownerID
+            didLoadSnapshot = false
+            hasSnapshot = false
+            posts = []
+            ownPosts = []
+        }
+
+        loading = true
+        error = nil
+        ownPostsError = nil
+        defer {
+            if generation == loadGeneration, activeOwnerID == ownerID {
+                loading = false
+            }
+        }
+
+        if !didLoadSnapshot {
+            async let cachedEncounters = ContentSnapshotStore.shared.posts(
+                ownerID: ownerID,
+                kind: .encounters
+            )
+            async let cachedOwnPosts = ContentSnapshotStore.shared.posts(
+                ownerID: ownerID,
+                kind: .ownPosts
+            )
+            let cached = await (cachedEncounters, cachedOwnPosts)
+            guard isCurrent(generation, ownerID: ownerID) else { return }
+            if let cachedPosts = cached.0 {
+                posts = cachedPosts
+                hasSnapshot = true
+            }
+            if let cachedPosts = cached.1 {
+                ownPosts = cachedPosts
+                hasSnapshot = true
+            }
+            didLoadSnapshot = true
+        }
+
+        async let encounterRequest = API.shared.encounters()
+        async let ownPostsRequest = API.shared.posts(scope: .mine)
+
+        do {
+            let loadedPosts = try await encounterRequest
+            guard isCurrent(generation, ownerID: ownerID) else { return }
+            posts = loadedPosts
+            error = nil
+            hasSnapshot = true
+            try? await ContentSnapshotStore.shared.savePosts(
+                loadedPosts,
+                ownerID: ownerID,
+                kind: .encounters
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            guard isCurrent(generation, ownerID: ownerID) else { return }
+            // 已有本机快照时，后台刷新失败不能把网络错误重新塞回页面。
+            self.error = hasSnapshot ? nil : error.localizedDescription
+        }
+
+        do {
+            let loadedOwnPosts = try await ownPostsRequest
+            guard isCurrent(generation, ownerID: ownerID) else { return }
+            ownPosts = loadedOwnPosts
+            ownPostsError = nil
+            hasSnapshot = true
+            try? await ContentSnapshotStore.shared.savePosts(
+                loadedOwnPosts,
+                ownerID: ownerID,
+                kind: .ownPosts
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            guard isCurrent(generation, ownerID: ownerID) else { return }
+            ownPostsError = hasSnapshot ? nil : error.localizedDescription
+        }
+    }
+
+    private func isCurrent(_ generation: Int, ownerID: Int) -> Bool {
+        generation == loadGeneration && activeOwnerID == ownerID && !Task.isCancelled
+    }
+
+    func deleteOwnPost(_ post: Post) async {
+        guard let ownerID = activeOwnerID else { return }
+        do {
+            try await API.shared.deletePost(id: post.id)
+            guard activeOwnerID == ownerID else { return }
+            // 让删除前已经发出的刷新结果失效，避免旧响应把刚删除的片刻放回来。
+            loadGeneration += 1
+            loading = false
+            ownPosts.removeAll { $0.id == post.id }
+            ownPostsError = nil
+            await ContentSnapshotStore.shared.removePost(ownerID: ownerID, postID: post.id)
+        } catch {
+            ownPostsError = error.localizedDescription
+        }
+    }
+}

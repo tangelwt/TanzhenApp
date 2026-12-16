@@ -1,0 +1,388 @@
+import SwiftUI
+
+struct CompanionView: View {
+    private enum Section: CaseIterable, Hashable {
+        case contacts
+        case invitations
+
+        var title: String {
+            switch self {
+            case .contacts: L10n.string("联系人")
+            case .invitations: L10n.string("邀请")
+            }
+        }
+    }
+
+    @EnvironmentObject private var session: Session
+    @StateObject private var vm = CompanionVM()
+    @State private var section = Section.contacts
+    @State private var showingAdd = false
+    @State private var withdrawal: IncomingCompanionRequest?
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: Theme.S.md) {
+                sectionPicker
+                    .padding(.horizontal, Theme.S.screenH)
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: Theme.S.md) {
+                        if let error = vm.error, !vm.hasSnapshot {
+                            loadError(error)
+                        } else if !vm.hasSnapshot {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, Theme.S.xxl)
+                        } else {
+                            if section == .contacts {
+                                contacts
+                            } else {
+                                invitations
+                            }
+                            if let error = vm.error {
+                                loadError(error)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Theme.S.screenH)
+                    .padding(.bottom, Theme.S.huge)
+                }
+                .refreshable { await reload() }
+            }
+            .padding(.top, Theme.S.sm)
+            .background(Theme.C.bg.ignoresSafeArea())
+            .navigationTitle("同频")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingAdd = true
+                    } label: {
+                        Image(systemName: "person.badge.plus")
+                    }
+                    .buttonStyle(SoftIconButtonStyle())
+                    .accessibilityLabel("添加同频")
+                }
+            }
+            .sheet(isPresented: $showingAdd, onDismiss: refresh) {
+                AddCompanionView()
+            }
+            .confirmationDialog(
+                "撤回同频邀请？",
+                isPresented: Binding(
+                    get: { withdrawal != nil },
+                    set: { if !$0 { withdrawal = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: withdrawal
+            ) { request in
+                Button("撤回邀请", role: .destructive) {
+                    Task { await vm.cancelInvitation(request.id) }
+                }
+            }
+        }
+        .task(id: session.me?.id) { await reload() }
+    }
+
+    private var sectionPicker: some View {
+        HStack(spacing: Theme.S.xs) {
+            ForEach(Section.allCases, id: \.self) { item in
+                Button {
+                    section = item
+                } label: {
+                    HStack(spacing: Theme.S.xs) {
+                        Text(item.title)
+                        if item == .invitations, !visibleIncoming.isEmpty {
+                            Text(visibleIncoming.count.formatted())
+                                .font(Theme.F.tiny)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .foregroundStyle(Theme.C.accent)
+                                .background(Theme.C.accentSoft, in: Capsule())
+                        }
+                    }
+                    .font(Theme.F.name)
+                    .foregroundStyle(section == item ? Theme.C.accent : Theme.C.textMuted)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(section == item ? Theme.C.surface : .clear, in: RoundedRectangle(cornerRadius: Theme.R.button))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(section == item ? .isSelected : [])
+            }
+        }
+        .padding(Theme.S.xs)
+        .background(Theme.C.surfaceMuted, in: RoundedRectangle(cornerRadius: Theme.R.card))
+    }
+
+    @ViewBuilder
+    private var contacts: some View {
+        if visibleCompanions.isEmpty {
+            VStack(spacing: Theme.S.md) {
+                Text("还没有同频的人")
+                    .font(Theme.F.heading)
+                    .foregroundStyle(Theme.C.text)
+                Button("通过探真 ID 或二维码添加") { showingAdd = true }
+                    .buttonStyle(OutlineButtonStyle())
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Theme.S.huge)
+        } else {
+            ForEach(visibleCompanions) { profile in
+                HStack(spacing: Theme.S.sm) {
+                    profileLink(profile, subtitle: contactSubtitle(profile))
+
+                    NavigationLink {
+                        ChatView(profile: profile)
+                    } label: {
+                        Image(systemName: "envelope")
+                            .frame(width: 44, height: 44)
+                            .foregroundStyle(Theme.C.accent)
+                            .background(Theme.C.accentSoft, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.format("给 %@ 写慢信", profile.displayName))
+                }
+                .card(padding: Theme.S.md)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var invitations: some View {
+        if visibleIncoming.isEmpty && visibleOutgoing.isEmpty {
+            Text("暂时没有同频邀请")
+                .font(Theme.F.body)
+                .foregroundStyle(Theme.C.textMuted)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Theme.S.huge)
+        } else {
+            ForEach(visibleIncoming) { request in
+                invitationCard(request, received: true)
+            }
+            ForEach(visibleOutgoing) { request in
+                invitationCard(request, received: false)
+            }
+        }
+    }
+
+    private func invitationCard(_ request: IncomingCompanionRequest, received: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Theme.S.md) {
+            profileLink(
+                request.profile,
+                subtitle: L10n.string(received ? "想邀请你成为同频" : "已发出邀请，等待回应")
+            )
+
+            if let message = request.requestMessage, !message.isEmpty {
+                Text(message)
+                    .font(Theme.F.body)
+                    .foregroundStyle(Theme.C.textSoft)
+                    .padding(Theme.S.md)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.C.fieldSurface, in: RoundedRectangle(cornerRadius: Theme.R.button))
+            }
+
+            if received {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.S.sm) {
+                        invitationDecision(request)
+                    }
+                    VStack(spacing: Theme.S.sm) {
+                        invitationDecision(request)
+                    }
+                }
+                .disabled(vm.pendingUserIDs.contains(request.id))
+            } else {
+                Button("撤回邀请") { withdrawal = request }
+                    .buttonStyle(OutlineButtonStyle(fullWidth: true))
+                    .disabled(vm.pendingUserIDs.contains(request.id))
+            }
+        }
+        .card()
+    }
+
+    @ViewBuilder
+    private func invitationDecision(_ request: IncomingCompanionRequest) -> some View {
+        Button("暂不认识") { Task { await vm.cancelInvitation(request.id) } }
+            .buttonStyle(OutlineButtonStyle(fullWidth: true))
+        Button("接受邀请") { Task { await vm.accept(request) } }
+            .buttonStyle(PrimaryButtonStyle(fullWidth: true))
+    }
+
+    private func profileLink(_ profile: PublicProfile, subtitle: String) -> some View {
+        NavigationLink {
+            PublicProfileView(publicId: profile.publicId, onRelationshipChanged: refresh)
+        } label: {
+            HStack(spacing: Theme.S.md) {
+                ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 50)
+                VStack(alignment: .leading, spacing: Theme.S.xs) {
+                    Text(profile.displayName)
+                        .font(Theme.F.bodyLarge)
+                        .foregroundStyle(Theme.C.text)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.textMuted)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(L10n.string("查看认识卡"))
+    }
+
+    private func contactSubtitle(_ profile: PublicProfile) -> String {
+        let topics = profile.interestTags.isEmpty ? profile.tags : profile.interestTags
+        return topics.isEmpty ? profile.bio : topics.prefix(2).map { L10n.string($0) }.joined(separator: " · ")
+    }
+
+    private func loadError(_ error: String) -> some View {
+        VStack(spacing: Theme.S.md) {
+            Text(L10n.string(error))
+                .font(Theme.F.caption)
+                .foregroundStyle(Theme.C.textMuted)
+                .multilineTextAlignment(.center)
+            Button("重试", action: refresh)
+                .buttonStyle(OutlineButtonStyle())
+        }
+        .frame(maxWidth: .infinity)
+        .card()
+    }
+
+    private func refresh() {
+        Task { await reload() }
+    }
+
+    private func reload() async {
+        guard let ownerID = session.me?.id else { return }
+        await vm.load(ownerID: ownerID)
+    }
+
+    private var visibleCompanions: [PublicProfile] {
+        vm.companions.filter { !session.locallyBlockedUserIDs.contains($0.id) }
+    }
+
+    private var visibleIncoming: [IncomingCompanionRequest] {
+        vm.incoming.filter { !session.locallyBlockedUserIDs.contains($0.id) }
+    }
+
+    private var visibleOutgoing: [IncomingCompanionRequest] {
+        vm.outgoing.filter { !session.locallyBlockedUserIDs.contains($0.id) }
+    }
+}
+
+@MainActor
+final class CompanionVM: ObservableObject {
+    @Published private(set) var companions: [PublicProfile] = []
+    @Published private(set) var incoming: [IncomingCompanionRequest] = []
+    @Published private(set) var outgoing: [IncomingCompanionRequest] = []
+    @Published private(set) var pendingUserIDs: Set<Int> = []
+    @Published private(set) var error: String?
+    @Published private(set) var hasSnapshot = false
+    private var activeOwnerID: Int?
+    private var didLoadSnapshot = false
+    private var loadGeneration = 0
+
+    func load(ownerID: Int) async {
+        guard ownerID > 0 else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
+        if activeOwnerID != ownerID {
+            activeOwnerID = ownerID
+            didLoadSnapshot = false
+            hasSnapshot = false
+            companions = []
+            incoming = []
+            outgoing = []
+            pendingUserIDs = []
+        }
+
+        error = nil
+
+        if !didLoadSnapshot {
+            let cached = await ContentSnapshotStore.shared.companions(ownerID: ownerID)
+            guard isCurrent(generation, ownerID: ownerID) else { return }
+            if let cached {
+                companions = cached.companions
+                incoming = cached.incoming
+                outgoing = cached.outgoing
+            } else {
+                let localProfiles = (try? await ChatLocalStore.shared.profiles(ownerID: ownerID)) ?? []
+                guard isCurrent(generation, ownerID: ownerID) else { return }
+                companions = localProfiles
+            }
+            hasSnapshot = true
+            didLoadSnapshot = true
+        }
+
+        do {
+            let list = try await API.shared.companions()
+            guard isCurrent(generation, ownerID: ownerID) else { return }
+            companions = list.companions
+            incoming = list.incoming
+            outgoing = list.outgoing
+            error = nil
+            try? await ContentSnapshotStore.shared.saveCompanions(list, ownerID: ownerID)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard isCurrent(generation, ownerID: ownerID) else { return }
+            self.error = hasSnapshot ? nil : error.localizedDescription
+        }
+    }
+
+    private func isCurrent(_ generation: Int, ownerID: Int) -> Bool {
+        generation == loadGeneration && activeOwnerID == ownerID && !Task.isCancelled
+    }
+
+    func accept(_ request: IncomingCompanionRequest) async {
+        await updateInvitation(request.id, acceptedProfile: request.profile)
+    }
+
+    func cancelInvitation(_ userId: Int) async {
+        await updateInvitation(userId, acceptedProfile: nil)
+    }
+
+    private func updateInvitation(_ userId: Int, acceptedProfile: PublicProfile?) async {
+        guard let ownerID = activeOwnerID,
+              pendingUserIDs.insert(userId).inserted else { return }
+        defer {
+            if activeOwnerID == ownerID { pendingUserIDs.remove(userId) }
+        }
+
+        let publicID = acceptedProfile?.publicId
+            ?? incoming.first(where: { $0.id == userId })?.profile.publicId
+            ?? outgoing.first(where: { $0.id == userId })?.profile.publicId
+        do {
+            if acceptedProfile != nil {
+                try await API.shared.acceptCompanion(userId: userId)
+            } else {
+                try await API.shared.cancelCompanionInvitation(userId: userId)
+            }
+            guard activeOwnerID == ownerID else { return }
+            loadGeneration += 1
+            incoming.removeAll { $0.id == userId }
+            outgoing.removeAll { $0.id == userId }
+            if let acceptedProfile, !companions.contains(where: { $0.id == userId }) {
+                companions.insert(acceptedProfile, at: 0)
+            }
+            await ContentSnapshotStore.shared.invalidateCompanions(ownerID: ownerID)
+            if let publicID {
+                await ContentSnapshotStore.shared.removeUserLookup(ownerID: ownerID, publicID: publicID)
+            }
+            guard activeOwnerID == ownerID else { return }
+            await load(ownerID: ownerID)
+        } catch APIError.notFound(let message) {
+            guard activeOwnerID == ownerID else { return }
+            await load(ownerID: ownerID)
+            guard activeOwnerID == ownerID else { return }
+            self.error = message
+        } catch {
+            guard activeOwnerID == ownerID else { return }
+            self.error = error.localizedDescription
+        }
+    }
+}

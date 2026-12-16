@@ -1,0 +1,353 @@
+import Foundation
+import SwiftUI
+
+/// 暖奶油纸面、陶土橙和低饱和叶绿。
+enum Theme {
+
+    // MARK: - 颜色
+
+    enum C {
+        static let bg              = Color(hex: 0xFDFBF6)
+        static let surface         = Color(hex: 0xFFFDFA)
+        static let surfaceMuted    = Color(hex: 0xF3EDE4)
+        static let text            = Color(hex: 0x332F29)
+        static let textSoft        = Color(hex: 0x5E5147)
+        static let textMuted       = Color(hex: 0x75665B)
+        static let textDecorative  = Color(hex: 0xAB998A)
+        static let clay            = Color(hex: 0xBF603D)
+        // 带小号文字的陶土橙使用较深的色值，在浅底和白色按钮文字下都有足够对比。
+        static let accent          = Color(hex: 0xA54C30)
+        static let accentBtn       = accent
+        static let accentSoft      = Color(hex: 0xF9EDE2)
+        static let accentMuted     = Color(hex: 0xF0D4C3)
+        static let accentDisabled  = Color(hex: 0xB99B88)
+        static let leaf            = Color(hex: 0x476853)
+        static let leafSoft        = Color(hex: 0xE8EEE4)
+        static let onAccent        = Color.white
+        static let fieldSurface    = bg
+        static let chatOutgoing    = accentBtn
+        static let chatIncoming    = surface
+        static let toastBackground = text
+        static let toastForeground = Color.white
+        static let border          = Color(hex: 0xE9E1D5)
+        static let borderSoft      = Color(hex: 0xF1EADF)
+        static let success         = leaf
+        static let danger          = Color(hex: 0xA24C45)
+        static let shadow          = text.opacity(0.04)
+
+        static let moodBlue        = Color(hex: 0x87B5D4)
+        static let moodYellow      = Color(hex: 0xF0C67B)
+        static let moodGreen       = Color(hex: 0xA8C5A0)
+        static let moodMist        = Color(hex: 0xB5C8E8)
+        static let moodPink        = Color(hex: 0xD4A5B5)
+        static let moodCoral       = Color(hex: 0xF4A69E)
+        static let moodLavender    = Color(hex: 0xC4A3D5)
+        static let moodTeal        = Color(hex: 0x8FB8AD)
+        static let avatarStart     = Color(hex: 0xF8E3D0)
+        static let avatarEnd       = Color(hex: 0xEFE7CC)
+    }
+
+    // MARK: - 间距（4 的倍数，保持节奏一致）
+
+    enum S {
+        static let xs: CGFloat = 4
+        static let sm: CGFloat = 8
+        static let md: CGFloat = 12
+        static let lg: CGFloat = 16
+        static let xl: CGFloat = 20
+        static let xxl: CGFloat = 24
+        static let huge: CGFloat = 40
+
+        /// 屏幕左右安全边距
+        static let screenH: CGFloat = 20
+    }
+
+    // MARK: - 圆角
+
+    enum R {
+        static let card: CGFloat = 20
+        static let button: CGFloat = 14
+        static let pill: CGFloat = 999
+        static let sheet: CGFloat = 24
+    }
+
+    // MARK: - 字体
+
+    enum F {
+        // 中文界面沿用系统字体，拉丁界面使用与设计稿相同的标题、正文字体。
+        private static let usesLatinFonts = Bundle.main.preferredLocalizations.first == "en"
+
+        static let brand      = serif(.title3, size: 20, weight: .semibold)
+        static let title      = serif(.title2, size: 24, weight: .semibold)
+        static let heading    = serif(.title3, size: 20, weight: .semibold)
+        static let name       = sans(.subheadline, size: 15, weight: .semibold)
+        static let body       = sans(.body, size: 17)
+        static let bodyLarge  = sans(.body, size: 17, weight: .medium)
+        static let caption    = sans(.caption, size: 13, weight: .medium)
+        static let tiny       = sans(.caption2, size: 11, weight: .medium)
+        static let button     = sans(.body, size: 17, weight: .semibold)
+
+        private static func serif(_ style: Font.TextStyle, size: CGFloat, weight: Font.Weight) -> Font {
+            guard usesLatinFonts else { return .system(style, design: .serif, weight: weight) }
+            return .custom("Lora-Regular", size: size, relativeTo: style).weight(weight)
+        }
+
+        private static func sans(_ style: Font.TextStyle, size: CGFloat, weight: Font.Weight = .regular) -> Font {
+            guard usesLatinFonts else { return .system(style, weight: weight) }
+            return .custom("DMSans-9ptRegular", size: size, relativeTo: style).weight(weight)
+        }
+    }
+
+    /// 正文行距：SwiftUI 的 lineSpacing 是"行间额外增加的量"，不是倍数
+    static let bodyLineSpacing: CGFloat = 6
+    static let disabledOpacity: CGFloat = 0.45
+
+    static func moodColor(for value: String) -> Color {
+        let palette = [
+            C.moodBlue, C.moodYellow, C.moodGreen, C.moodMist,
+            C.moodPink, C.moodCoral, C.moodLavender, C.moodTeal
+        ]
+        let seed = value.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return palette[seed % palette.count]
+    }
+}
+
+/// 本机遇见页的当天暂停状态。个人角落和遇见使用同一份按账号保存的日期。
+enum TodayEncounterPause {
+    static let storageKey = "tanzhen.encounter.pauseDayByUser"
+
+    static func isActive(for userID: Int?, in data: Data, now: Date = Date()) -> Bool {
+        DailyDeviceValue.value(for: userID, in: data, now: now) != nil
+    }
+
+    static func setting(_ active: Bool, for userID: Int, in data: Data, now: Date = Date()) -> Data {
+        DailyDeviceValue.setting(active ? "paused" : nil, for: userID, in: data, now: now)
+    }
+}
+
+/// 同一设备上的记录按账号保存，并在本地日历换日时失效。
+enum DailyDeviceValue {
+    private struct Entry: Codable {
+        let day: String
+        let value: String
+    }
+
+    static func value(for userID: Int?, in data: Data, now: Date) -> String? {
+        guard let userID, let entry = entries(in: data)[String(userID)], entry.day == dayKey(now) else {
+            return nil
+        }
+        return entry.value
+    }
+
+    static func setting(_ value: String?, for userID: Int, in data: Data, now: Date) -> Data {
+        let day = dayKey(now)
+        var updated = entries(in: data).filter { $0.value.day == day }
+        updated[String(userID)] = value.map { Entry(day: day, value: $0) }
+        return (try? JSONEncoder().encode(updated)) ?? data
+    }
+
+    private static func entries(in data: Data) -> [String: Entry] {
+        (try? JSONDecoder().decode([String: Entry].self, from: data)) ?? [:]
+    }
+    private static func dayKey(_ date: Date) -> String {
+        let day = Calendar.current.dateComponents([.era, .year, .month, .day], from: date)
+        return [day.era, day.year, day.month, day.day].compactMap { $0 }.map { String($0) }.joined(separator: "-")
+    }
+}
+
+/// 每天依本地日历轮换的静态提示。
+struct SlowQuestionBanner: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var today = Date()
+
+    private static let questions = [
+        "今天有什么小小的善意留在了你心里？",
+        "今天，你在哪里找到了一点安静？",
+        "今天有没有一个瞬间，让你觉得自己可以慢一点？",
+        "最近有哪一件小事，让你觉得自己被懂了？",
+        "此刻，你想给自己留一句什么话？"
+    ]
+
+    private var question: String {
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: today) ?? 1
+        return Self.questions[(day - 1) % Self.questions.count]
+    }
+
+    var body: some View {
+        let paper = Color(hex: 0xFCF0DF)
+
+        VStack(alignment: .leading, spacing: Theme.S.sm) {
+            Label("慢慢一问", systemImage: "sunset")
+                .font(Theme.F.caption.weight(.semibold))
+                .foregroundStyle(Theme.C.accent)
+                .accessibilityAddTraits(.isHeader)
+            Text(L10n.string(question))
+                .font(Theme.F.heading)
+                .foregroundStyle(Theme.C.text)
+                .lineSpacing(Theme.S.xs)
+                .frame(maxWidth: 290, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Theme.S.xl)
+        .frame(maxWidth: .infinity, minHeight: 124, alignment: .leading)
+        .background {
+            GeometryReader { proxy in
+                Image("WatercolorSlowQuestion")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
+                    .clipped()
+                    .overlay {
+                        LinearGradient(
+                            colors: [paper, paper.opacity(0.90), paper.opacity(0.62)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    }
+                    .accessibilityHidden(true)
+            }
+            .background(paper)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.R.card))
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = Date() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { today = Date() }
+        }
+    }
+}
+
+// MARK: - 便捷构造
+
+extension Color {
+    init(hex: UInt32) {
+        self.init(
+            .sRGB,
+            red:   Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue:  Double(hex & 0xFF) / 255,
+            opacity: 1
+        )
+    }
+}
+
+// MARK: - 复用样式
+
+/// 卡片：极淡描边 + 几乎看不见的阴影
+struct CardStyle: ViewModifier {
+    var padding: CGFloat = Theme.S.lg
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .background(Theme.C.surface)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.card, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.R.card, style: .continuous)
+                    .stroke(Theme.C.border, lineWidth: 1)
+            )
+            .shadow(color: Theme.C.shadow, radius: 6, y: 1)
+    }
+}
+
+extension View {
+    func card(padding: CGFloat = Theme.S.lg) -> some View {
+        modifier(CardStyle(padding: padding))
+    }
+}
+
+/// 主按钮
+struct PrimaryButtonStyle: ButtonStyle {
+    var fullWidth: Bool = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.F.button)
+            .foregroundStyle(.white)
+            .padding(.vertical, 13)
+            .padding(.horizontal, fullWidth ? 0 : 26)
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .background(isEnabled ? Theme.C.accentBtn : Theme.C.accentDisabled)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+            .shadow(color: isEnabled ? Theme.C.accent.opacity(0.12) : .clear, radius: 5, y: 2)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}
+
+/// 次按钮（描边）
+struct OutlineButtonStyle: ButtonStyle {
+    var fullWidth: Bool = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.F.button)
+            .foregroundStyle(isEnabled ? Theme.C.accent : Theme.C.textDecorative)
+            .padding(.vertical, 12)
+            .padding(.horizontal, fullWidth ? 0 : 20)
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .background(Theme.C.surfaceMuted)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous)
+                    .stroke(Theme.C.border, lineWidth: 1)
+            )
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// 工具栏中紧凑的陶土色动作按钮。
+struct ToolbarActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.F.caption.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.vertical, 7)
+            .padding(.horizontal, 12)
+            .background(isEnabled ? Theme.C.accent : Theme.C.accentDisabled)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+            .opacity(configuration.isPressed ? 0.82 : 1)
+    }
+}
+
+/// 柔和的圆形工具按钮，供添加、更多等次级动作使用。
+struct SoftIconButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isEnabled ? Theme.C.accent : Theme.C.textDecorative)
+            .frame(width: 34, height: 34)
+            .background(Theme.C.surfaceMuted)
+            .clipShape(Circle())
+            .opacity(configuration.isPressed ? 0.72 : 1)
+    }
+}
+
+/// 片刻卡片底部的轻量互动胶囊。
+struct ReactionChipModifier: ViewModifier {
+    var active = false
+    var isDanger = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .font(Theme.F.caption)
+            .foregroundStyle(isDanger ? Theme.C.danger : (active ? Theme.C.accent : Theme.C.textMuted))
+            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .background(active ? Theme.C.accentSoft : Theme.C.fieldSurface)
+            .clipShape(Capsule())
+            .overlay(
+                Capsule().stroke(active ? Theme.C.accentMuted : Theme.C.border, lineWidth: 1)
+            )
+            .opacity(isEnabled ? 1 : 0.55)
+    }
+}
+
+extension View {
+    func reactionChip(active: Bool = false, isDanger: Bool = false) -> some View {
+        modifier(ReactionChipModifier(active: active, isDanger: isDanger))
+    }
+}

@@ -1,0 +1,664 @@
+import SwiftUI
+
+struct PostDetailView: View {
+    let postId: Int
+    let authorPublicId: String?
+    let source: Source
+    let focusReplyOnAppear: Bool
+    let allowCachedContent: Bool
+    let guestReplyIntent: String?
+
+    enum Source: Equatable {
+        /// 从别人资料或兼容页面进入的公开片刻，仍可回应。
+        case general
+        /// 我自己的记录只用于回看，不出现“回应自己”或举报操作。
+        case records
+        case encounter
+    }
+
+    init(
+        postId: Int,
+        authorPublicId: String? = nil,
+        source: Source = .general,
+        focusReplyOnAppear: Bool = false,
+        allowCachedContent: Bool = true,
+        guestReplyIntent: String? = nil
+    ) {
+        self.postId = postId
+        self.authorPublicId = authorPublicId
+        self.source = source
+        self.focusReplyOnAppear = focusReplyOnAppear
+        self.allowCachedContent = allowCachedContent
+        self.guestReplyIntent = guestReplyIntent
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var session: Session
+    @State private var detail: PostDetail?
+    @State private var loading = true
+    @State private var error: String?
+    @State private var messageText = ""
+    @State private var showMessageBox = false
+    @State private var replyingTo: Response?
+    @State private var responding = false
+    @State private var understandingResponseID: Int?
+    @State private var responsePendingReport: Response?
+    @State private var toast: String?
+    @State private var showReport = false
+    @State private var showBlockConfirm = false
+    @State private var activeLoadKey = ""
+    @State private var loadGeneration = 0
+    @FocusState private var messageFieldFocused: Bool
+
+    var body: some View {
+        ZStack {
+            Theme.C.bg.ignoresSafeArea()
+
+            if loading {
+                ProgressView()
+            } else if let detail {
+                content(detail)
+            } else {
+                VStack(spacing: Theme.S.md) {
+                    Text(L10n.string(error ?? "这条已经不在了"))
+                        .font(Theme.F.body)
+                        .foregroundStyle(Theme.C.textMuted)
+                    Button("返回") { dismiss() }
+                        .buttonStyle(OutlineButtonStyle())
+                }
+            }
+
+            if let toast {
+                VStack {
+                    Spacer()
+                    Text(L10n.string(toast))
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.toastForeground)
+                        .padding(.vertical, 10).padding(.horizontal, 18)
+                        .background(Theme.C.toastBackground)
+                        .clipShape(Capsule())
+                        .padding(.bottom, Theme.S.huge)
+                }
+                .transition(.opacity)
+            }
+        }
+        .navigationTitle(L10n.string(source == .encounter ? "遇见的片刻" : "记录"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if source != .records, let d = detail {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("举报这条内容", systemImage: "flag") { showReport = true }
+                        Button("拉黑这个人", systemImage: "hand.raised", role: .destructive) {
+                            showBlockConfirm = true
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .foregroundStyle(Theme.C.textMuted)
+                    }
+                    .id(d.post.id)
+                }
+            }
+        }
+        .confirmationDialog("举报这条内容？", isPresented: $showReport, titleVisibility: .visible) {
+            Button("确定举报", role: .destructive) { Task { await report() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("举报是匿名的，对方不会知道是谁举报的。我们会人工查看。")
+        }
+        .confirmationDialog(
+            "举报这条回应？",
+            isPresented: Binding(
+                get: { responsePendingReport != nil },
+                set: { if !$0 { responsePendingReport = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("确定举报", role: .destructive) {
+                guard let response = responsePendingReport else { return }
+                responsePendingReport = nil
+                Task { await report(response) }
+            }
+            Button("取消", role: .cancel) { responsePendingReport = nil }
+        } message: {
+            Text("举报是匿名的，对方不会知道是谁举报的。我们会人工查看这条回应。")
+        }
+        .confirmationDialog("拉黑这个人？", isPresented: $showBlockConfirm, titleVisibility: .visible) {
+            Button("拉黑", role: .destructive) { Task { await block() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("拉黑后，你们看不到彼此的公开片刻，也不能继续发送消息。")
+        }
+        .task(id: "\(session.me?.id ?? 0):\(postId)") {
+            let loaded = await load()
+            if (loaded || (allowCachedContent && detail != nil)), focusReplyOnAppear,
+               source != .records, detail?.post.userId != session.me?.id {
+                openMessageBox(replyingTo: nil)
+            }
+        }
+    }
+
+    // MARK: - 内容
+
+    private func content(_ d: PostDetail) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.S.lg) {
+                VStack(alignment: .leading, spacing: 0) {
+                    authorRow(for: d.post)
+                    .padding(.bottom, Theme.S.md)
+
+                    if !d.post.content.isEmpty {
+                        Text(d.post.content)
+                            .font(Theme.F.bodyLarge)
+                            .foregroundStyle(Theme.C.text)
+                            .lineSpacing(Theme.bodyLineSpacing)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if !d.post.postImages.isEmpty {
+                        PostImagesView(postID: d.post.id, images: d.post.postImages)
+                            .padding(.top, Theme.S.md)
+                    }
+
+                    if let mood = d.post.mood, !mood.isEmpty {
+                        Text("# \(L10n.string(mood))")
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.textSoft)
+                            .padding(.vertical, 5).padding(.horizontal, 10)
+                            .background(Theme.moodColor(for: mood).opacity(0.28))
+                            .clipShape(Capsule())
+                            .padding(.top, Theme.S.md)
+                    }
+
+                    if source != .records {
+                        respondRow(d).padding(.top, Theme.S.xl)
+                    }
+
+                    if showMessageBox { messageBox.padding(.top, Theme.S.md) }
+                }
+                .card()
+
+                interactionSection(d)
+            }
+            .padding(.horizontal, Theme.S.screenH)
+            .padding(.vertical, Theme.S.lg)
+        }
+    }
+
+    /// 互动列表只使用详情接口返回的 responses。没有真实记录时保持空白，
+    /// 不用演示文案或客户端占位项制造“有人回应过”的错觉。
+    private func interactionSection(_ d: PostDetail) -> some View {
+        let writtenResponses = d.responses.filter { $0.type == "message" }
+        return VStack(alignment: .leading, spacing: Theme.S.md) {
+            HStack {
+                Text(L10n.string(source == .records ? "收到的回应" : "全部回应"))
+                    .font(Theme.F.name)
+                    .foregroundStyle(Theme.C.text)
+                Spacer()
+                if !writtenResponses.isEmpty {
+                    Text("\(writtenResponses.count) 条")
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                }
+            }
+
+            if writtenResponses.isEmpty {
+                VStack(alignment: .leading, spacing: Theme.S.xs) {
+                    Text(L10n.string(source == .records ? "暂时还没有收到回应。" : "暂时还没有回应。"))
+                        .font(Theme.F.body)
+                        .foregroundStyle(Theme.C.text)
+                    Text("没有回应时，就让这里保持安静。")
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.textMuted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(writtenResponses) { response in
+                        responseRow(response)
+                        if response.id != writtenResponses.last?.id {
+                            Divider().background(Theme.C.borderSoft)
+                        }
+                    }
+                }
+            }
+        }
+        .card()
+    }
+
+    @ViewBuilder
+    private func authorRow(for post: Post) -> some View {
+        if let linkID = authorLinkID(for: post) {
+            NavigationLink {
+                PublicProfileView(publicId: linkID, requestSource: .encounter)
+            } label: {
+                authorIdentity(post)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.format("看看 %@ 的认识卡", post.authorDisplayName))
+        } else {
+            authorIdentity(post)
+        }
+    }
+
+    private func authorLinkID(for post: Post) -> String? {
+        guard source == .encounter, post.userId != session.me?.id,
+              let value = post.authorPublicId ?? authorPublicId, !value.isEmpty else { return nil }
+        return value
+    }
+
+    private func authorIdentity(_ post: Post) -> some View {
+        HStack(alignment: .top, spacing: Theme.S.md) {
+            ProfileAvatar(
+                userID: post.userId,
+                avatarID: source == .records ? session.me?.avatarId : post.authorAvatarId,
+                size: 42
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(source == .records ? (session.me?.displayName ?? L10n.string("我")) : post.authorDisplayName)
+                    .font(Theme.F.name).foregroundStyle(Theme.C.text)
+                Text(RelativeTime.of(post.date))
+                    .font(Theme.F.tiny).foregroundStyle(Theme.C.textMuted)
+                if authorLinkID(for: post) != nil {
+                    Text("看看 ta 的认识卡")
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.accent)
+                }
+            }
+            Spacer()
+            if authorLinkID(for: post) != nil {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.C.textMuted)
+                    .padding(.top, 4)
+            }
+        }
+    }
+
+    private func respondRow(_ detail: PostDetail) -> some View {
+        FlowRow(spacing: Theme.S.sm) {
+            respondButton(
+                detail.post.hasViewerUnderstood ? "已理解" : "我理解",
+                detail.post.hasViewerUnderstood ? "heart.fill" : "heart",
+                active: detail.post.hasViewerUnderstood
+            ) {
+                Task { await respond("understand") }
+            }
+            respondButton("谢谢分享", "leaf") { Task { await respond("thanks") } }
+            respondButton("认真回应", "bubble.left", active: showMessageBox) {
+                if showMessageBox && replyingTo == nil {
+                    closeMessageBox()
+                } else {
+                    openMessageBox(replyingTo: nil)
+                }
+            }
+        }
+        .disabled(responding)
+        .opacity(responding ? 0.55 : 1)
+    }
+
+    private func respondButton(
+        _ title: String,
+        _ icon: String,
+        active: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(L10n.string(title), systemImage: icon)
+                .reactionChip(active: active)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var messageBox: some View {
+        VStack(alignment: .leading, spacing: Theme.S.xs) {
+            if let replyingTo {
+                HStack(spacing: Theme.S.xs) {
+                    Text("回复 \(replyingTo.authorDisplayName)")
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.accent)
+                    Spacer()
+                    Button {
+                        closeMessageBox()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Theme.C.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("取消回复")
+                }
+            }
+
+            HStack(spacing: Theme.S.sm) {
+                TextField(
+                    L10n.string(replyingTo == nil ? "留一句认真回应给 ta" : "写下对这条回应的回复"),
+                    text: $messageText,
+                    axis: .vertical
+                )
+                    .font(Theme.F.body)
+                    .lineLimit(1...4)
+                    .padding(.vertical, 10).padding(.horizontal, 12)
+                    .background(Theme.C.fieldSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.R.button))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.R.button)
+                            .stroke(Theme.C.border, lineWidth: 1)
+                    )
+                    .disabled(responding)
+                    .focused($messageFieldFocused)
+                Button("发送") { Task { await respond("message") } }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(responding || messageText.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            Text(L10n.string(replyingTo == nil
+                 ? "会显示在这条片刻下；发送后可在 ta 的认识卡邀请同频。"
+                 : "会作为一条公开回应显示，并标明你在回复谁。"))
+                .font(Theme.F.tiny)
+                .foregroundStyle(Theme.C.textMuted)
+        }
+    }
+
+    private func responseRow(_ r: Response) -> some View {
+        HStack(alignment: .top, spacing: Theme.S.sm) {
+            responseAvatar(r)
+
+            VStack(alignment: .leading, spacing: Theme.S.xs) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    responseAuthorName(r)
+
+                    Text("：")
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.text)
+
+                    Text(responseMessage(r))
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.text)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Spacer(minLength: Theme.S.sm)
+
+                    Text(RelativeTime.of(r.date))
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+
+                HStack(spacing: Theme.S.md) {
+                    Button {
+                        openMessageBox(replyingTo: r)
+                    } label: {
+                        Label("回应", systemImage: "bubble.left")
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.textMuted)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Task { await toggleUnderstanding(for: r) }
+                    } label: {
+                        Label(
+                            r.actualUnderstandingCount > 0
+                                ? L10n.format("理解 %lld", Int64(r.actualUnderstandingCount))
+                                : L10n.string("理解"),
+                            systemImage: r.hasViewerUnderstood ? "heart.fill" : "heart"
+                        )
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(r.hasViewerUnderstood ? Theme.C.accent : Theme.C.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(understandingResponseID == r.id)
+
+                    if understandingResponseID == r.id {
+                        ProgressView().controlSize(.mini)
+                    }
+                    Spacer()
+                }
+            }
+        }
+        .padding(.vertical, Theme.S.sm)
+        .contextMenu {
+            if r.userId != session.me?.id {
+                Button("举报这条回应", systemImage: "flag", role: .destructive) {
+                    responsePendingReport = r
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func responseAvatar(_ response: Response) -> some View {
+        if let publicID = response.authorPublicId, !publicID.isEmpty {
+            NavigationLink {
+                PublicProfileView(publicId: publicID, requestSource: .encounter)
+            } label: {
+                ProfileAvatar(userID: response.userId, avatarID: response.authorAvatarId, size: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.format("查看 %@ 的认识卡", response.authorDisplayName))
+        } else {
+            ProfileAvatar(userID: response.userId, avatarID: response.authorAvatarId, size: 28)
+        }
+    }
+
+    @ViewBuilder
+    private func responseAuthorName(_ response: Response) -> some View {
+        if let publicID = response.authorPublicId, !publicID.isEmpty {
+            NavigationLink {
+                PublicProfileView(publicId: publicID, requestSource: .encounter)
+            } label: {
+                Text(response.authorDisplayName)
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Theme.C.accent)
+                    .lineLimit(1)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.format("查看 %@ 的认识卡", response.authorDisplayName))
+        } else {
+            Text(response.authorDisplayName)
+                .font(Theme.F.caption)
+                .foregroundStyle(Theme.C.text)
+                .lineLimit(1)
+        }
+    }
+
+    private func responseMessage(_ response: Response) -> String {
+        if let name = response.replyToAuthorDisplayName {
+            return L10n.format("回复 %@：%@", name, response.message ?? "")
+        }
+        return response.message ?? ""
+    }
+
+    // MARK: - 动作
+
+    private func openMessageBox(replyingTo response: Response?) {
+        withAnimation {
+            replyingTo = response
+            showMessageBox = true
+        }
+        Task { @MainActor in
+            await Task.yield()
+            messageFieldFocused = true
+        }
+    }
+
+    private func closeMessageBox() {
+        messageFieldFocused = false
+        withAnimation {
+            showMessageBox = false
+            replyingTo = nil
+            messageText = ""
+        }
+    }
+
+    private func toggleUnderstanding(for response: Response) async {
+        guard understandingResponseID == nil else { return }
+        understandingResponseID = response.id
+        defer { understandingResponseID = nil }
+        do {
+            if response.hasViewerUnderstood {
+                try await API.shared.removeUnderstanding(responseId: response.id)
+            } else {
+                try await API.shared.understand(responseId: response.id)
+            }
+            let refreshed = await load()
+            let message = response.hasViewerUnderstood ? "已取消理解" : "已表达理解"
+            flash(refreshed ? message : "已保存，稍后会同步")
+        } catch {
+            flash(error.localizedDescription)
+        }
+    }
+
+    @discardableResult
+    private func load() async -> Bool {
+        guard let ownerID = session.me?.id else {
+            loading = false
+            return false
+        }
+        let loadKey = "\(ownerID):\(postId)"
+        loadGeneration += 1
+        let generation = loadGeneration
+        if activeLoadKey != loadKey {
+            activeLoadKey = loadKey
+            detail = nil
+            error = nil
+        }
+        if allowCachedContent, detail == nil,
+           let cached = await ContentSnapshotStore.shared.postDetail(
+               ownerID: ownerID,
+               postID: postId
+           ) {
+            guard isCurrent(generation, key: loadKey) else { return false }
+            detail = cached
+        }
+
+        loading = detail == nil
+        defer {
+            if generation == loadGeneration, activeLoadKey == loadKey {
+                loading = false
+            }
+        }
+        do {
+            let refreshed = try await API.shared.post(id: postId)
+            guard isCurrent(generation, key: loadKey) else { return false }
+            detail = refreshed
+            try? await ContentSnapshotStore.shared.savePostDetail(refreshed, ownerID: ownerID)
+            error = nil
+            return true
+        } catch APIError.notFound(let message) {
+            guard isCurrent(generation, key: loadKey) else { return false }
+            detail = nil
+            self.error = message
+            await ContentSnapshotStore.shared.removePostDetail(ownerID: ownerID, postID: postId)
+            return false
+        } catch {
+            guard isCurrent(generation, key: loadKey) else { return false }
+            self.error = detail == nil ? error.localizedDescription : nil
+            return false
+        }
+    }
+
+    private func isCurrent(_ generation: Int, key: String) -> Bool {
+        generation == loadGeneration && activeLoadKey == key && !Task.isCancelled
+    }
+
+    private func respond(_ type: String) async {
+        guard !responding else { return }
+        if type == "understand", detail?.post.hasViewerUnderstood == true {
+            responding = true
+            defer { responding = false }
+            do {
+                try await API.shared.removeUnderstanding(postId: postId)
+                let refreshed = await load()
+                flash(refreshed ? "已取消理解" : "已取消，稍后会同步")
+            } catch {
+                flash(error.localizedDescription)
+            }
+            return
+        }
+        do {
+            let msg = type == "message"
+                ? messageText.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            if type == "message" && (msg?.isEmpty ?? true) { return }
+            let replyTarget = type == "message" ? replyingTo : nil
+            responding = true
+            defer { responding = false }
+
+            let savedResponse = try await API.shared.respond(
+                postId: postId,
+                type: type,
+                message: msg,
+                replyToResponseId: replyTarget?.id,
+                guestReplyIntent: type == "message" ? guestReplyIntent : nil
+            )
+            // 先放入服务器刚返回的记录，随后完整刷新计数与可见范围。
+            if let detail, !detail.responses.contains(where: { $0.id == savedResponse.id }) {
+                let updated = PostDetail(post: detail.post, responses: detail.responses + [savedResponse])
+                self.detail = updated
+                if let ownerID = session.me?.id {
+                    try? await ContentSnapshotStore.shared.savePostDetail(updated, ownerID: ownerID)
+                }
+            }
+            messageText = ""
+            withAnimation {
+                showMessageBox = false
+                replyingTo = nil
+            }
+            let refreshed = await load()
+            let successMessage: String
+            if type == "message" {
+                successMessage = replyTarget == nil
+                    ? "已发送；现在可到 ta 的认识卡邀请同频"
+                    : L10n.format("已回应 %@", replyTarget?.authorDisplayName ?? L10n.string("这条回应"))
+            } else if type == "understand" {
+                successMessage = "已表达理解"
+            } else {
+                successMessage = "已回应"
+            }
+            flash(refreshed ? successMessage : "已保存，稍后会同步")
+        } catch {
+            flash(error.localizedDescription)
+        }
+    }
+
+    private func report() async {
+        do {
+            try await API.shared.report(postId: postId, reason: "用户举报")
+            flash("已收到，会有人看")
+        } catch { flash(error.localizedDescription) }
+    }
+
+    private func report(_ response: Response) async {
+        do {
+            try await API.shared.report(responseId: response.id, reason: "用户举报")
+            flash("已收到，会有人看")
+        } catch { flash(error.localizedDescription) }
+    }
+
+    private func block() async {
+        guard let uid = detail?.post.userId else { return }
+        do {
+            try await API.shared.block(userId: uid)
+            if let ownerID = session.me?.id {
+                await ContentSnapshotStore.shared.removeUser(
+                    ownerID: ownerID,
+                    userID: uid,
+                    publicID: detail?.post.authorPublicId ?? authorPublicId ?? ""
+                )
+            }
+            session.markUserBlocked(uid)
+            dismiss()
+        } catch { flash(error.localizedDescription) }
+    }
+
+    private func flash(_ s: String) {
+        withAnimation { toast = L10n.string(s) }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            withAnimation { toast = nil }
+        }
+    }
+}

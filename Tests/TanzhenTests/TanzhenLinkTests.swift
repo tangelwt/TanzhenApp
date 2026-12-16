@@ -1,0 +1,443 @@
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import UIKit
+import XCTest
+@testable import 探真
+
+final class TanzhenLinkTests: XCTestCase {
+    func testBetaAPIRequestsKeepStagingPathAndQuery() throws {
+        let base = API.serviceBase(configuredOrigin: "https://example.invalid/tanzhen-beta")
+        let url = try XCTUnwrap(API.requestURL("/api/companions/42?pendingOnly=true", base: base))
+        XCTAssertEqual(url.absoluteString, "https://example.invalid/tanzhen-beta/api/companions/42?pendingOnly=true")
+        XCTAssertEqual(API.serviceBase(configuredOrigin: "http://example.invalid").host, "aipeini.cn")
+    }
+
+    func testCommunityFitCountsAllNineteenAnswersWithoutAdmissionThreshold() {
+        var answers = CommunityFitAnswers()
+        XCTAssertEqual(CommunityFitAnswers.questions.count, 19)
+        XCTAssertNil(answers.matchedCount)
+        for index in answers.responses.indices { answers.responses[index] = index < 11 }
+        XCTAssertEqual(answers.matchedCount, 11)
+        answers.responses[18] = true
+        XCTAssertEqual(answers.matchedCount, 12)
+    }
+
+    func testSavedMomentsAreLocalToEachAccountAndCanBeRemoved() {
+        var data = SavedMomentsStore.toggling(27, for: 10, in: Data())
+        XCTAssertEqual(SavedMomentsStore.ids(for: 10, in: data), [27])
+        XCTAssertTrue(SavedMomentsStore.ids(for: 11, in: data).isEmpty)
+        data = SavedMomentsStore.toggling(27, for: 10, in: data)
+        XCTAssertTrue(SavedMomentsStore.ids(for: 10, in: data).isEmpty)
+    }
+
+    func testAdmissionRequiresEveryQuestionToBeAnswered() {
+        var answers = AdmissionAnswers()
+        for index in 0..<(AdmissionAnswers.questionCount - 1) {
+            answers.responses[index] = .often
+        }
+
+        XCTAssertFalse(answers.isComplete)
+        XCTAssertFalse(answers.passes)
+        XCTAssertFalse(answers.allAffirmed)
+    }
+
+    func testAdmissionPassesAtMinimumScore() {
+        var answers = AdmissionAnswers()
+        answers.responses = [
+            .often, .often, .often, .often, .often, .rarely, .often, .often,
+        ]
+
+        XCTAssertEqual(answers.score, AdmissionAnswers.minimumPassingScore)
+        XCTAssertTrue(answers.passes)
+    }
+
+    func testAdmissionRejectsBelowMinimumScore() {
+        var answers = AdmissionAnswers()
+        answers.responses = [
+            .sometimes, .sometimes, .sometimes, .sometimes,
+            .sometimes, .sometimes, .sometimes, .sometimes,
+        ]
+
+        XCTAssertEqual(answers.score, 8)
+        XCTAssertFalse(answers.passes)
+    }
+
+    func testAdmissionReverseScoresTheLastTwoQuestions() {
+        var lowSensitivityAnswers = AdmissionAnswers()
+        lowSensitivityAnswers.responses = [
+            .rarely, .rarely, .rarely, .rarely, .rarely, .rarely, .often, .often,
+        ]
+        var highSensitivityAnswers = AdmissionAnswers()
+        highSensitivityAnswers.responses = [
+            .often, .often, .often, .often, .often, .often, .rarely, .rarely,
+        ]
+
+        XCTAssertEqual(lowSensitivityAnswers.score, 0)
+        XCTAssertEqual(highSensitivityAnswers.score, 16)
+        XCTAssertFalse(lowSensitivityAnswers.passes)
+        XCTAssertTrue(highSensitivityAnswers.passes)
+    }
+
+    func testAdmissionOnlyAffirmsLegacyServerGateAfterPassing() {
+        var answers = AdmissionAnswers()
+        XCTAssertTrue(answers.requestBody.values.allSatisfy { !$0 })
+
+        answers.responses = [
+            .often, .often, .often, .often, .often, .often, .rarely, .rarely,
+        ]
+
+        XCTAssertTrue(answers.requestBody.values.allSatisfy { $0 })
+    }
+
+    func testConnectionStepDoesNotRequireThirdStepInterestTags() {
+        var profile = RegistrationProfile()
+        profile.connectionIntent = RegistrationOptions.connectionIntents[0]
+        profile.pace = RegistrationOptions.paces[0]
+        profile.responseStyle = RegistrationOptions.responseStyles[0]
+
+        XCTAssertTrue(profile.isReadyForConnectionStep)
+        XCTAssertTrue(profile.interestTags.isEmpty)
+    }
+
+    func testParsesCurrentPublicProfileLink() {
+        XCTAssertEqual(
+            TanzhenLink.publicID(from: URL(string: "tanzhen://u/mori2026")!),
+            "mori2026"
+        )
+    }
+
+    func testRejectsUnexpectedOrRetiredLinks() {
+        XCTAssertNil(TanzhenLink.publicID(from: URL(string: "https://aipeini.cn/u/MORI2026")!))
+        XCTAssertNil(TanzhenLink.publicID(from: URL(string: "tanzhen://u/TZ-2ABCD3")!))
+        XCTAssertNil(TanzhenLink.publicID(from: URL(string: "tanzhen://u/a-1")!))
+    }
+
+    func testAllowsShortOrSingleTypePublicIDs() {
+        XCTAssertEqual(TanzhenLink.publicID(from: URL(string: "tanzhen://u/A")!), "A")
+        XCTAssertEqual(TanzhenLink.publicID(from: URL(string: "tanzhen://u/onlyletters")!), "onlyletters")
+        XCTAssertEqual(TanzhenLink.publicID(from: URL(string: "tanzhen://u/12345678")!), "12345678")
+    }
+
+    func testQRCodePayloadAcceptsProfileLinkAndPlainID() {
+        XCTAssertEqual(TanzhenQRCode.publicID(from: "tanzhen://u/mori2026"), "mori2026")
+        XCTAssertEqual(TanzhenQRCode.publicID(from: "  MORI2026\n"), "MORI2026")
+        XCTAssertNil(TanzhenQRCode.publicID(from: "https://example.com/mori2026"))
+    }
+
+    func testDecodesQRCodeFromPhotoData() throws {
+        let payload = "tanzhen://u/mori2026"
+        let generator = CIFilter.qrCodeGenerator()
+        generator.message = Data(payload.utf8)
+        generator.correctionLevel = "M"
+
+        let scaledCode = try XCTUnwrap(generator.outputImage).transformed(
+            by: CGAffineTransform(scaleX: 12, y: 12)
+        )
+        let context = CIContext()
+        let cgImage = try XCTUnwrap(context.createCGImage(scaledCode, from: scaledCode.extent))
+        let codeImage = UIImage(cgImage: cgImage)
+        let quietZone: CGFloat = 48
+        let canvasSize = CGSize(
+            width: codeImage.size.width + quietZone * 2,
+            height: codeImage.size.height + quietZone * 2
+        )
+        let photo = UIGraphicsImageRenderer(size: canvasSize).image { renderer in
+            UIColor.white.setFill()
+            renderer.fill(CGRect(origin: .zero, size: canvasSize))
+            codeImage.draw(at: CGPoint(x: quietZone, y: quietZone))
+        }
+        let data = try XCTUnwrap(photo.pngData())
+
+        XCTAssertTrue(try QRCodeImageDecoder.payloads(from: data).contains(payload))
+    }
+
+    func testReturnsNoPayloadForPhotoWithoutQRCode() throws {
+        let size = CGSize(width: 240, height: 240)
+        let photo = UIGraphicsImageRenderer(size: size).image { renderer in
+            UIColor.white.setFill()
+            renderer.fill(CGRect(origin: .zero, size: size))
+        }
+        let data = try XCTUnwrap(photo.pngData())
+
+        XCTAssertTrue(try QRCodeImageDecoder.payloads(from: data).isEmpty)
+    }
+
+    func testLegacyGentleStatusMessagesRemainHidden() {
+        let status = GentleStatusMessage.templates[0]
+        let encoded = GentleStatusMessage.marker + status
+
+        XCTAssertTrue(GentleStatusMessage.isStatusMessage(encoded))
+        XCTAssertTrue(GentleStatusMessage.isStatusMessage(GentleStatusMessage.marker))
+        XCTAssertTrue(GentleStatusMessage.isStatusMessage(status))
+        XCTAssertFalse(GentleStatusMessage.isStatusMessage("普通消息"))
+    }
+
+    func testLegacyGentleStatusMessagesDoNotChangeScrollTarget() {
+        func message(id: String, content: String, createdAt: Double) -> ChatMessage {
+            ChatMessage(
+                id: id,
+                senderId: 1,
+                recipientId: 2,
+                content: content,
+                createdAt: createdAt,
+                kindRaw: ChatMessageKind.text.rawValue,
+                images: [],
+                voice: nil
+            )
+        }
+
+        let status = GentleStatusMessage.templates[1]
+        let messages = [
+            message(id: "status", content: GentleStatusMessage.marker + status, createdAt: 1),
+            message(id: "ordinary", content: "普通消息", createdAt: 2),
+            message(id: "clear", content: GentleStatusMessage.marker, createdAt: 3),
+        ]
+        XCTAssertEqual(
+            GentleStatusMessage.latestVisibleMessageID(in: messages),
+            "ordinary",
+            "轻轻说明和清空说明都不应改变聊天消息的滚动目标"
+        )
+    }
+
+    func testChatPositionsLatestMessageOnlyOnceWhenOpening() {
+        XCTAssertEqual(
+            ChatInitialScroll.target(hasPositioned: false, latestVisibleMessageID: "last-message"),
+            "last-message"
+        )
+        XCTAssertNil(
+            ChatInitialScroll.target(hasPositioned: true, latestVisibleMessageID: "last-message"),
+            "标题弹窗或页面重绘不能再次触发首次滚动"
+        )
+        XCTAssertNil(
+            ChatInitialScroll.target(hasPositioned: false, latestVisibleMessageID: nil),
+            "空会话没有首次滚动目标"
+        )
+    }
+
+    func testGentleStatusStateDecodesSavedValueAndClearedValue() throws {
+        let saved = try JSONDecoder().decode(
+            GentleStatusState.self,
+            from: Data("{\"gentleStatus\":\"我更喜欢文字沟通\"}".utf8)
+        )
+        let cleared = try JSONDecoder().decode(
+            GentleStatusState.self,
+            from: Data("{\"gentleStatus\":null}".utf8)
+        )
+
+        XCTAssertEqual(saved.gentleStatus, "我更喜欢文字沟通")
+        XCTAssertNil(cleared.gentleStatus)
+    }
+
+    func testVisibilityUsesPublishedEditingLabels() {
+        XCTAssertEqual(Visibility.public.label, L10n.string("公开到遇见"))
+        XCTAssertEqual(Visibility.companions.label, L10n.string("仅同频的人可见"))
+        XCTAssertEqual(Visibility.private.label, L10n.string("仅自己可见"))
+    }
+
+    func testEnglishLocalizationIsBundledForCoreProductLanguage() throws {
+        let appBundle = Bundle(for: Session.self)
+        let path = try XCTUnwrap(appBundle.path(forResource: "en", ofType: "lproj"))
+        let englishBundle = try XCTUnwrap(Bundle(path: path))
+
+        XCTAssertEqual(L10n.string("遇见", bundle: englishBundle), "Meet")
+        XCTAssertEqual(L10n.string("同频", bundle: englishBundle), "Connections")
+        XCTAssertEqual(L10n.string("轻轻说明", bundle: englishBundle), "Gentle Note")
+        XCTAssertEqual(L10n.string("认识卡", bundle: englishBundle), "Profile Card")
+        XCTAssertEqual(L10n.string("探真", bundle: englishBundle), "TalkZen")
+    }
+
+    func testEnglishCatalogContainsTheCompleteInterfaceTranslation() throws {
+        let appBundle = Bundle(for: Session.self)
+        let path = try XCTUnwrap(appBundle.path(forResource: "en", ofType: "lproj"))
+        let englishBundle = try XCTUnwrap(Bundle(path: path))
+        let stringsURL = try XCTUnwrap(englishBundle.url(forResource: "Localizable", withExtension: "strings"))
+        let data = try Data(contentsOf: stringsURL)
+        let values = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String]
+        )
+
+        XCTAssertGreaterThanOrEqual(values.count, 700)
+    }
+
+    func testPublicMomentsDecodesPreviewAccess() throws {
+        let moments = try JSONDecoder().decode(
+            PublicMoments.self,
+            from: Data("{\"profile\":{\"id\":77,\"publicId\":\"Preview77\"},\"posts\":[],\"access\":\"preview\"}".utf8)
+        )
+
+        XCTAssertEqual(moments.access, .preview)
+    }
+
+    func testResponseDecodesRealIdentityForProfileNavigation() throws {
+        let response = try JSONDecoder().decode(
+            Response.self,
+            from: Data(
+                "{\"id\":9,\"post_id\":29,\"user_id\":21,\"author_public_id\":\"TANGEL\",\"author_nickname\":\"TZ\",\"author_avatar_id\":\"avatar-id\",\"type\":\"message\",\"message\":\"你好\",\"created_at\":1789409839669,\"understanding_count\":3,\"viewer_understood\":true,\"reply_to_response_id\":7,\"reply_to_author_nickname\":\"知远\"}".utf8
+            )
+        )
+
+        XCTAssertEqual(response.authorDisplayName, "TZ")
+        XCTAssertEqual(response.authorPublicId, "TANGEL")
+        XCTAssertEqual(response.authorAvatarId, "avatar-id")
+        XCTAssertEqual(response.actualUnderstandingCount, 3)
+        XCTAssertTrue(response.hasViewerUnderstood)
+        XCTAssertEqual(response.replyToResponseId, 7)
+        XCTAssertEqual(response.replyToAuthorNickname, "知远")
+    }
+
+    func testEncounterPreviewKeepsOnlyTwoNewestWrittenResponses() throws {
+        let responses = try JSONDecoder().decode(
+            [Response].self,
+            from: Data(
+                """
+                [
+                  {"id":1,"post_id":29,"user_id":21,"type":"message","message":"第一条","created_at":1},
+                  {"id":2,"post_id":29,"user_id":21,"type":"understand","created_at":2},
+                  {"id":3,"post_id":29,"user_id":22,"type":"message","message":"第二条","created_at":3},
+                  {"id":4,"post_id":29,"user_id":23,"type":"message","message":"第三条","created_at":4}
+                ]
+                """.utf8
+            )
+        )
+
+        XCTAssertEqual(EncounterCommentPreview.items(from: responses).map(\.id), [3, 4])
+    }
+
+    func testEncounterPoolMixesAuthorsByPublishTimeAndKeepsOldPosts() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let nowMilliseconds = now.timeIntervalSince1970 * 1000
+        let windowMilliseconds = Double(7 * 24 * 60 * 60 * 1000)
+        let otherNew = makePost(id: 1, userId: 20, createdAt: nowMilliseconds - 1_000)
+        let ownMiddle = makePost(id: 2, userId: 10, createdAt: nowMilliseconds - 2_000)
+        let otherOld = makePost(id: 3, userId: 30, createdAt: nowMilliseconds - 3_000)
+        let ownAtBoundary = makePost(
+            id: 4,
+            userId: 10,
+            createdAt: nowMilliseconds - windowMilliseconds
+        )
+        let privateOwn = makePost(
+            id: 5,
+            userId: 10,
+            createdAt: nowMilliseconds - 500,
+            visibility: .private
+        )
+        let olderOwn = makePost(
+            id: 6,
+            userId: 10,
+            createdAt: nowMilliseconds - windowMilliseconds - 1
+        )
+        let olderOther = makePost(
+            id: 7,
+            userId: 40,
+            createdAt: nowMilliseconds - windowMilliseconds - 1
+        )
+
+        let result = EncounterPostPool.merged(
+            encounterPosts: [olderOther, otherOld, otherNew],
+            ownPosts: [olderOwn, privateOwn, ownAtBoundary, ownMiddle]
+        )
+
+        XCTAssertEqual(result.map(\.id), [1, 2, 3, 4, 7, 6])
+    }
+
+    func testEncounterPoolUsesDescendingIDForEqualPublishTime() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let timestamp = now.timeIntervalSince1970 * 1000 - 1_000
+        let lowerID = makePost(id: 7, userId: 20, createdAt: timestamp)
+        let higherID = makePost(id: 8, userId: 10, createdAt: timestamp)
+
+        let result = EncounterPostPool.merged(
+            encounterPosts: [lowerID],
+            ownPosts: [higherID]
+        )
+
+        XCTAssertEqual(result.map(\.id), [8, 7])
+    }
+
+    func testPostSnapshotsPersistAndStaySeparatedByAccount() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ContentSnapshotStore(rootURL: root)
+        let first = makePost(id: 101, userId: 10, createdAt: 1_800_000_000_000)
+        let second = makePost(id: 202, userId: 20, createdAt: 1_800_000_001_000)
+
+        try await store.savePosts([first], ownerID: 10, kind: .encounters)
+        try await store.savePosts([second], ownerID: 20, kind: .encounters)
+
+        let firstAccount = await store.posts(ownerID: 10, kind: .encounters)
+        let secondAccount = await store.posts(ownerID: 20, kind: .encounters)
+        XCTAssertEqual(firstAccount?.map(\.id), [101])
+        XCTAssertEqual(secondAccount?.map(\.id), [202])
+    }
+
+    func testUnavailableResourceSnapshotsCanBeRemoved() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ContentSnapshotStore(rootURL: root)
+        let ownerID = 10
+        let publicID = "CacheUser"
+        let profile = try JSONDecoder().decode(
+            PublicProfile.self,
+            from: Data("{\"id\":77,\"publicId\":\"\(publicID)\"}".utf8)
+        )
+        let post = makePost(id: 303, userId: profile.id, createdAt: 1_800_000_002_000)
+
+        try await store.saveUserLookup(
+            UserLookup(profile: profile, relation: nil, latestPost: post),
+            ownerID: ownerID,
+            publicID: publicID
+        )
+        try await store.savePublicMoments(
+            PublicMoments(profile: profile, posts: [post]),
+            ownerID: ownerID,
+            publicID: publicID
+        )
+        try await store.savePostDetail(
+            PostDetail(post: post, responses: []),
+            ownerID: ownerID
+        )
+
+        await store.removeUserLookup(ownerID: ownerID, publicID: publicID.lowercased())
+        await store.removePublicMoments(ownerID: ownerID, publicID: publicID.lowercased())
+        await store.removePostDetail(ownerID: ownerID, postID: post.id)
+
+        let lookup = await store.userLookup(ownerID: ownerID, publicID: publicID)
+        let moments = await store.publicMoments(ownerID: ownerID, publicID: publicID)
+        let detail = await store.postDetail(ownerID: ownerID, postID: post.id)
+        XCTAssertNil(lookup)
+        XCTAssertNil(moments)
+        XCTAssertNil(detail)
+    }
+
+    func testPseudonymIsStable() {
+        XCTAssertEqual(Pseudonym.of(1), L10n.string("风停了"))
+        XCTAssertEqual(Pseudonym.of(15), L10n.string("风停了"))
+    }
+
+    private func makePost(
+        id: Int,
+        userId: Int,
+        createdAt: Double,
+        visibility: Visibility = .public
+    ) -> Post {
+        Post(
+            id: id,
+            userId: userId,
+            authorPublicId: nil,
+            authorNickname: nil,
+            authorAvatarId: nil,
+            mood: nil,
+            content: "片刻 \(id)",
+            createdAt: createdAt,
+            visibilityRaw: visibility.rawValue,
+            reactionCount: 0,
+            viewerUnderstood: false,
+            messageCount: 0,
+            matchReasons: nil,
+            images: nil,
+            comments: nil
+        )
+    }
+}

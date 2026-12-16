@@ -1,0 +1,94 @@
+name: Tanzhen iOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      upload_testflight:
+        description: Upload the tested build to internal TestFlight
+        type: boolean
+        default: false
+      build_number:
+        description: Override the automatically generated build number
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Xcode build and simulator tests
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify Xcode and run the Tanzhen test suite
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/tanzhen-simulators.json"
+          simulator="$(python3 - "$RUNNER_TEMP/tanzhen-simulators.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as file:
+              runtimes = json.load(file)["devices"]
+          phones = [device for runtime in reversed(list(runtimes)) for device in runtimes[runtime]
+                    if device["name"].startswith("iPhone")]
+          if phones:
+              print(next((phone["udid"] for phone in phones if phone["state"] == "Booted"), phones[0]["udid"]))
+          PY
+          )"
+          if [[ -z "$simulator" ]]; then
+            echo '::error::No iPhone simulator is installed on the runner.'
+            exit 1
+          fi
+          xcodebuild test -project Tanzhen.xcodeproj -scheme Tanzhen \
+            -destination "platform=iOS Simulator,id=$simulator" \
+            -derivedDataPath "$RUNNER_TEMP/TanzhenDerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/Tanzhen.xcresult" \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+
+  testflight:
+    name: Upload to internal TestFlight
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_testflight }}
+    needs: test
+    runs-on: macos-26-intel
+    timeout-minutes: 35
+    concurrency:
+      group: tanzhen-internal-testflight
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify the app and the selected internal testing group
+        env:
+          TANZHEN_INTERNAL_GROUP_ID: ${{ vars.TANZHEN_INTERNAL_GROUP_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node ci/distribute-testflight.mjs --check-group
+      - name: Verify the beta API, sign, and upload
+        id: upload
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          TANZHEN_BETA_API_ORIGIN: ${{ vars.TANZHEN_BETA_API_ORIGIN }}
+          IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bash ci/testflight.sh
+      - name: Wait for Apple to process the build and add it to the internal group
+        env:
+          BUILD_NUMBER: ${{ steps.upload.outputs.build_number }}
+          TANZHEN_INTERNAL_GROUP_ID: ${{ vars.TANZHEN_INTERNAL_GROUP_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node ci/distribute-testflight.mjs

@@ -1,0 +1,915 @@
+import Foundation
+
+/// 每篇记录由作者自己决定给谁看。
+/// "成为同频"不等于"拿到对方全部日记本"——否则写东西时会有压力。
+enum Visibility: String, Codable, CaseIterable, Identifiable {
+    case `public`
+    case companions
+    case `private`
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .public: L10n.string("公开到遇见")
+        case .companions: L10n.string("仅同频的人可见")
+        case .private: L10n.string("仅自己可见")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .public: "sparkles"
+        case .companions: "leaf"
+        case .private: "lock"
+        }
+    }
+}
+
+enum PostScope: String {
+    case recent
+    case today
+    case mine
+}
+
+/// 探真 ID 是可分享的公开身份，不是邮箱或用户名。
+///
+/// ID 可为 1–16 位英文字母或数字；查找不区分大小写，展示保留填写时的大小写。
+enum TanzhenPublicID {
+    static func normalized(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func isLookupValid(_ value: String) -> Bool {
+        let id = normalized(value)
+        return matches(id, pattern: "^[A-Za-z0-9]{1,16}$")
+    }
+
+    static func validationMessage(forCustomID value: String) -> String? {
+        let id = normalized(value)
+        guard matches(id, pattern: "^[A-Za-z0-9]{1,16}$") else {
+            return L10n.string("请输入 1–16 位英文字母或数字")
+        }
+        return nil
+    }
+
+    private static func matches(_ value: String, pattern: String) -> Bool {
+        value.range(of: pattern, options: .regularExpression) != nil
+    }
+}
+
+enum TanzhenLink {
+    static func publicID(from url: URL) -> String? {
+        guard url.scheme?.lowercased() == "tanzhen", url.host?.lowercased() == "u" else {
+            return nil
+        }
+
+        let publicID = TanzhenPublicID.normalized(
+            url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        )
+        guard TanzhenPublicID.isLookupValid(publicID) else { return nil }
+        return publicID
+    }
+}
+
+/// 相机和相册识别到的二维码共用同一套内容解析，避免两条扫码路径行为不一致。
+enum TanzhenQRCode {
+    static func publicID(from rawValue: String) -> String? {
+        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: value), let publicID = TanzhenLink.publicID(from: url) {
+            return publicID
+        }
+
+        let publicID = TanzhenPublicID.normalized(value)
+        return TanzhenPublicID.isLookupValid(publicID) ? publicID : nil
+    }
+}
+
+struct Post: Identifiable, Codable, Equatable {
+    let id: Int
+    let userId: Int
+    /// 只由「遇见」接口附带，用来从一段片刻走到对方的认识卡。
+    /// 其他记录接口不返回它，避免把可分享的探真 ID 扩散到不需要它的地方。
+    let authorPublicId: String?
+    /// 遇见接口附带作者当前设置的称呼和头像，所有页面都从同一份个人资料显示身份。
+    let authorNickname: String?
+    let authorAvatarId: String?
+    let mood: String?
+    let content: String
+    let createdAt: Double
+    let visibilityRaw: String?
+    /// 只来自服务端 responses 表的轻回应计数；没有互动时为 0，不使用前端样板数据。
+    let reactionCount: Int?
+    /// 当前用户是否已经对这条片刻点过「理解」；自己的片刻也可以表达一次理解。
+    let viewerUnderstood: Bool?
+    /// 只有作者的详情页会展示完整的认真回应数量；其他人只看得到自己有权限看的正文。
+    let messageCount: Int?
+    /// 只有「遇见」接口可能返回；完全由用户主动填写的认识卡得出，绝不来自热度或停留时长。
+    let matchReasons: [String]?
+    /// 图片不含公开 URL；App 会带登录凭证按记录权限读取。
+    let images: [PostImage]?
+    /// 遇见和记录卡片最多附带 3 条最新评论；详情页再返回完整评论。
+    let comments: [Response]?
+    var guestVisible: Bool? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case userId = "user_id"
+        case authorPublicId = "author_public_id"
+        case authorNickname = "author_nickname"
+        case authorAvatarId = "author_avatar_id"
+        case mood
+        case content
+        case createdAt = "created_at"
+        case visibilityRaw = "visibility"
+        case reactionCount = "reaction_count"
+        case viewerUnderstood = "viewer_understood"
+        case messageCount = "message_count"
+        case matchReasons
+        case images
+        case comments
+        case guestVisible = "guest_visible"
+    }
+
+    var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
+    var visibility: Visibility { Visibility(rawValue: visibilityRaw ?? "private") ?? .private }
+    var actualReactionCount: Int { reactionCount ?? 0 }
+    var hasViewerUnderstood: Bool { viewerUnderstood ?? false }
+    var postImages: [PostImage] { images ?? [] }
+    var visibleComments: [Response] { comments ?? [] }
+    var authorDisplayName: String {
+        let value = authorNickname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? Pseudonym.of(userId) : value
+    }
+}
+
+struct PostImage: Identifiable, Codable, Equatable {
+    let id: Int
+}
+
+/// 游客片刻不解码探真 ID、站内用户 ID 或互动关系。
+struct GuestMoment: Identifiable, Decodable, Equatable {
+    let id: Int
+    let content: String
+    let createdAt: Double
+    let authorNickname: String?
+    let authorAvatarID: String?
+    let images: [PostImage]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, content, images
+        case createdAt = "created_at"
+        case authorNickname = "author_nickname"
+        case authorAvatarID = "author_avatar_id"
+    }
+
+    var date: Date { Date(timeIntervalSince1970: createdAt / 1_000) }
+}
+
+enum SavedMomentsStore {
+    static let storageKey = "tanzhen.savedMomentsByUser"
+
+    static func ids(for userID: Int, in data: Data) -> [Int] {
+        let lists = try? JSONDecoder().decode([String: [Int]].self, from: data)
+        return lists?[String(userID)] ?? []
+    }
+
+    static func toggling(_ id: Int, for userID: Int, in data: Data) -> Data {
+        guard id > 0, userID > 0 else { return data }
+        var lists = (try? JSONDecoder().decode([String: [Int]].self, from: data)) ?? [:]
+        let key = String(userID)
+        var ids = lists[key] ?? []
+        if let index = ids.firstIndex(of: id) {
+            ids.remove(at: index)
+        } else {
+            ids.insert(id, at: 0)
+        }
+        lists[key] = ids
+        return (try? JSONEncoder().encode(lists)) ?? data
+    }
+}
+
+struct Response: Identifiable, Codable, Equatable {
+    let id: Int
+    let postId: Int
+    let userId: Int
+    let authorPublicId: String?
+    let authorNickname: String?
+    let authorAvatarId: String?
+    let type: String       // understand / thanks / message
+    let message: String?
+    let createdAt: Double
+    let understandingCount: Int?
+    let viewerUnderstood: Bool?
+    let replyToResponseId: Int?
+    let replyToUserId: Int?
+    let replyToAuthorNickname: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case postId = "post_id"
+        case userId = "user_id"
+        case authorPublicId = "author_public_id"
+        case authorNickname = "author_nickname"
+        case authorAvatarId = "author_avatar_id"
+        case type, message
+        case createdAt = "created_at"
+        case understandingCount = "understanding_count"
+        case viewerUnderstood = "viewer_understood"
+        case replyToResponseId = "reply_to_response_id"
+        case replyToUserId = "reply_to_user_id"
+        case replyToAuthorNickname = "reply_to_author_nickname"
+    }
+
+    var date: Date {
+        Date(timeIntervalSince1970: createdAt > 10_000_000_000 ? createdAt / 1000 : createdAt)
+    }
+
+    var authorDisplayName: String {
+        let value = authorNickname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? Pseudonym.of(userId) : value
+    }
+
+    var actualUnderstandingCount: Int { understandingCount ?? 0 }
+    var hasViewerUnderstood: Bool { viewerUnderstood ?? false }
+    var replyToAuthorDisplayName: String? {
+        guard replyToResponseId != nil else { return nil }
+        let value = replyToAuthorNickname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !value.isEmpty { return value }
+        guard let replyToUserId else { return nil }
+        return Pseudonym.of(replyToUserId)
+    }
+}
+
+enum EncounterCommentPreview {
+    static let limit = 2
+
+    static func items(from responses: [Response]) -> [Response] {
+        Array(responses.filter { $0.type == "message" }.suffix(limit))
+    }
+}
+
+struct Boundary: Codable, Equatable, Identifiable {
+    var k: String          // 例如 "希望聊天时间"
+    var v: String          // 例如 "晚上"
+    var id: String { k }
+}
+
+struct CommunityFitAnswers {
+    static let questions = [
+        "完美主义，事情要准备充分才肯开始",
+        "喜欢问明确问题、想要确定答案，含糊回复会令人不安",
+        "易受外界影响，被注视或当众批评反驳时紧张失常",
+        "做选择反复权衡、犹豫不决",
+        "警惕性高，能从细微之处察觉隐患",
+        "洞察敏锐，能迅速捕捉语气、眼神、表情及气氛的微妙变化",
+        "内心世界丰富、想法多，思维发散且专注力弱",
+        "难以同时处理多项任务，容易焦虑慌乱",
+        "别人一句评价会在心里反复琢磨",
+        "悲观，且不喜欢身边绝大多数人",
+        "讨厌秩序被打乱，擅长有规律的事",
+        "易失眠、疲惫、内耗，需要独处恢复精力",
+        "易共情、会换位思考，甚至能理解伤害自己的人",
+        "噪音和混乱环境令人不舒服",
+        "有精神洁癖，对公平、对错、真相较真",
+        "情感细腻复杂深刻，情绪波动强烈",
+        "对自己要求高，常自我批评反思",
+        "责任心过重，宁可自我牺牲也不愿让别人失望",
+        "对审美、音乐、艺术氛围感知力较强",
+    ]
+
+    var responses = [Bool?](repeating: nil, count: CommunityFitAnswers.questions.count)
+
+    var matchedCount: Int? {
+        guard responses.count == Self.questions.count, responses.allSatisfy({ $0 != nil }) else { return nil }
+        return responses.filter { $0 == true }.count
+    }
+}
+
+enum AdmissionChoice: Int, CaseIterable, Hashable {
+    case rarely = 0
+    case sometimes = 1
+    case often = 2
+}
+
+/// 加入前的高敏感倾向筛选。
+/// 八题必须全部作答；最后两题反向计分，减少连续选择同一答案造成的误判。
+struct AdmissionAnswers: Equatable {
+    static let questionCount = 8
+    static let minimumPassingScore = 10
+    private static let reversedQuestionIndexes: Set<Int> = [6, 7]
+
+    var responses = [AdmissionChoice?](repeating: nil, count: questionCount)
+
+    var isComplete: Bool {
+        responses.count == Self.questionCount && responses.allSatisfy { $0 != nil }
+    }
+
+    var score: Int {
+        responses.enumerated().reduce(0) { total, item in
+            guard let choice = item.element else { return total }
+            let value = Self.reversedQuestionIndexes.contains(item.offset)
+                ? AdmissionChoice.often.rawValue - choice.rawValue
+                : choice.rawValue
+            return total + value
+        }
+    }
+
+    var passes: Bool {
+        isComplete && score >= Self.minimumPassingScore
+    }
+
+    var allAffirmed: Bool {
+        passes
+    }
+
+    // 兼容现有服务端的四项必填门槛：只有通过完整筛选才会全部为 true。
+    var sensorySensitivity: Bool { passes }
+    var needsRecovery: Bool { passes }
+    var slowConnection: Bool { passes }
+    var communityBoundary: Bool { passes }
+
+    var requestBody: [String: Bool] {
+        [
+            "sensorySensitivity": sensorySensitivity,
+            "needsRecovery": needsRecovery,
+            "slowConnection": slowConnection,
+            "communityBoundary": communityBoundary,
+        ]
+    }
+}
+
+/// 第一次注册时由用户主动填写的认识卡。
+///
+/// 这不是一份可供平台偷偷推测的「画像」：每一项都能被用户看见、修改和关闭匹配。
+/// JSON 字段刻意保持 camelCase，与注册接口和后续的可解释匹配共用同一份契约。
+struct RegistrationProfile: Equatable {
+    var admissionAnswers = AdmissionAnswers()
+    var nickname = ""
+    /// 只确认成年人，不收集精确生日。
+    var adultConfirmed = false
+    /// 可选且默认不展示；目前不参与遇见推荐。
+    var ageRange: String?
+    var connectionIntent = ""
+    var pace = ""
+    var responseStyle = ""
+    var interestTags: [String] = []
+    var boundaryNote = ""
+    var matchingEnabled = true
+
+    var normalizedNickname: String {
+        nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var normalizedBoundaryNote: String? {
+        let value = boundaryNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
+    /// 认识卡第二步只收集相处方式；兴趣词属于第三步。
+    var isReadyForConnectionStep: Bool {
+        !connectionIntent.isEmpty
+            && !pace.isEmpty
+            && !responseStyle.isEmpty
+    }
+
+    /// 首次注册的最小认识卡。边界和年龄段可选，其他内容足以给遇见明确但不过度的方向。
+    var isReadyForVerification: Bool {
+        admissionAnswers.allAffirmed
+            && normalizedNickname.count >= 2
+            && adultConfirmed
+            && !connectionIntent.isEmpty
+            && !pace.isEmpty
+            && !responseStyle.isEmpty
+            && !interestTags.isEmpty
+    }
+
+    func requestCodeBody(email: String) -> [String: Any] {
+        var body: [String: Any] = [
+            "email": email,
+            "admissionAnswers": admissionAnswers.requestBody,
+            // 兼容尚未切换到嵌套对象的服务端版本；两种写法表达同一组私密确认。
+            "sensorySensitivity": admissionAnswers.sensorySensitivity,
+            "needsRecovery": admissionAnswers.needsRecovery,
+            "slowConnection": admissionAnswers.slowConnection,
+            "communityBoundary": admissionAnswers.communityBoundary,
+            "nickname": normalizedNickname,
+            "adultConfirmed": adultConfirmed,
+            "connectionIntent": connectionIntent,
+            "pace": pace,
+            "responseStyle": responseStyle,
+            "interestTags": interestTags,
+            "matchingEnabled": matchingEnabled,
+        ]
+        if let ageRange, !ageRange.isEmpty {
+            body["ageRange"] = ageRange
+        }
+        body["boundaryNote"] = normalizedBoundaryNote ?? NSNull()
+        return body
+    }
+
+    func verifyCodeBody(email: String, code: String) -> [String: Any] {
+        var body = requestCodeBody(email: email)
+        body["code"] = code
+        return body
+    }
+
+    init() {}
+
+    init(me: Me, adultConfirmed: Bool = true) {
+        nickname = me.nickname ?? ""
+        self.adultConfirmed = adultConfirmed
+        ageRange = me.ageRange
+        connectionIntent = me.connectionIntent ?? ""
+        pace = me.pace ?? ""
+        responseStyle = me.responseStyle ?? ""
+        interestTags = me.interestTags ?? []
+        boundaryNote = me.boundaryNote ?? ""
+        matchingEnabled = me.matchingEnabled ?? true
+    }
+}
+
+enum RegistrationOptions {
+    static let ageRanges = ["18–24", "25–30", "31–40", "41–50", "51+"]
+    static let connectionIntents = ["慢慢认识一个同频的人", "分享和交流感受", "练习更自在地相处"]
+    static let paces = ["慢一点，不催回复", "有空再聊就好", "愿意稳定地慢慢聊"]
+    static let responseStyles = ["认真听我说", "可以给我建议", "安静陪伴就好"]
+    static let interestTags = [
+        "感受细腻", "容易共情", "喜欢安静", "深度思考", "慢热",
+        "需要独处", "喜欢文字", "散步", "音乐", "读书", "电影",
+    ]
+}
+
+struct Me: Codable, Equatable {
+    let id: Int
+    let email: String
+    let publicId: String
+    var bio: String
+    var tags: [String]
+    var boundaries: [Boundary]
+    let postsCount: Int
+    let responsesCount: Int
+    let joinedDays: Int
+
+    /// 新版注册资料。都做成可选字段，以便老服务升级期间仍可正常登录。
+    let nickname: String?
+    let avatarId: String?
+    let gentleStatus: String?
+    let ageRange: String?
+    let connectionIntent: String?
+    let pace: String?
+    let responseStyle: String?
+    let interestTags: [String]?
+    let boundaryNote: String?
+    let matchingEnabled: Bool?
+    let profileCompletedAt: Double?
+    /// 服务端只回传完成状态或时间，不回传四项原始答案。
+    let admissionCompletedAt: Double?
+    let communityFitConfirmed: Bool?
+
+    var displayName: String {
+        let value = nickname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? Pseudonym.of(id) : value
+    }
+
+    var needsRegistrationCard: Bool {
+        profileCompletedAt == nil
+            || connectionIntent?.isEmpty != false
+            || pace?.isEmpty != false
+            || responseStyle?.isEmpty != false
+            || (interestTags ?? []).isEmpty
+    }
+
+    var hasCompletedCommunityAdaptation: Bool {
+        admissionCompletedAt != nil || communityFitConfirmed == true
+    }
+}
+
+/// 别人扫码或搜索探真ID 之后看到的档案。
+/// 刻意只有统计，没有任何正文——ID 会被分享出去，带上内容就等于把日记本给别人。
+struct PublicProfile: Codable, Equatable, Identifiable {
+    let id: Int
+    let publicId: String
+    let bio: String
+    let tags: [String]
+    let boundaries: [Boundary]
+    let joinedDays: Int
+    let postsCount: Int
+    let responsesCount: Int
+    let nickname: String?
+    let avatarId: String?
+    let connectionIntent: String?
+    let pace: String?
+    let responseStyle: String?
+    let interestTags: [String]
+    let boundaryNote: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, publicId, bio, tags, boundaries, joinedDays, postsCount, responsesCount, nickname, avatarId
+        case connectionIntent, pace, responseStyle, interestTags, boundaryNote
+    }
+
+    /// 旧版公开档案没有 boundaries；缺失时按空数组处理，避免旧服务更新期间造成整页解析失败。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        publicId = try c.decode(String.self, forKey: .publicId)
+        bio = try c.decodeIfPresent(String.self, forKey: .bio) ?? ""
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        boundaries = try c.decodeIfPresent([Boundary].self, forKey: .boundaries) ?? []
+        joinedDays = try c.decodeIfPresent(Int.self, forKey: .joinedDays) ?? 0
+        postsCount = try c.decodeIfPresent(Int.self, forKey: .postsCount) ?? 0
+        responsesCount = try c.decodeIfPresent(Int.self, forKey: .responsesCount) ?? 0
+        nickname = try c.decodeIfPresent(String.self, forKey: .nickname)
+        avatarId = try c.decodeIfPresent(String.self, forKey: .avatarId)
+        connectionIntent = try c.decodeIfPresent(String.self, forKey: .connectionIntent)
+        pace = try c.decodeIfPresent(String.self, forKey: .pace)
+        responseStyle = try c.decodeIfPresent(String.self, forKey: .responseStyle)
+        interestTags = try c.decodeIfPresent([String].self, forKey: .interestTags) ?? []
+        boundaryNote = try c.decodeIfPresent(String.self, forKey: .boundaryNote)
+    }
+
+    var displayName: String {
+        let value = nickname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? Pseudonym.of(id) : value
+    }
+}
+
+/// 我和某个人的关系状态
+enum RelationState: String, Codable {
+    case selfUser = "self"
+    case companion          // 已经是同频
+    case requested          // 我邀请了，等对方
+    case incoming           // 对方邀请了我
+    case canInvite          // 互相回应够了，可以邀请
+    case needsReply         // 还需要继续认真回应（新版遇见接口）
+    case tooEarly           // 兼容旧版档案接口
+}
+
+struct Relation: Codable {
+    let state: RelationState
+    let iResponded: Int?
+    let theyResponded: Int?
+    let need: Int?
+}
+
+/// 从哪里认识这个人，会影响同频申请前的边界。
+/// 遇见里先认真回应；现实、邀请链接或二维码里，则可以直接发一条有理由的认识请求。
+enum CompanionRequestSource: String {
+    case direct
+    case encounter
+}
+
+struct UserLookup: Codable {
+    let profile: PublicProfile
+    let relation: Relation?
+    let latestPost: Post?
+    var canInviteFromResponse: Bool? = nil
+}
+
+struct CompanionList: Codable {
+    let companions: [PublicProfile]
+    let incoming: [IncomingCompanionRequest]
+    let outgoing: [IncomingCompanionRequest]
+
+    enum CodingKeys: String, CodingKey { case companions, incoming, outgoing }
+
+    init(companions: [PublicProfile], incoming: [IncomingCompanionRequest], outgoing: [IncomingCompanionRequest] = []) {
+        self.companions = companions
+        self.incoming = incoming
+        self.outgoing = outgoing
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        companions = try values.decode([PublicProfile].self, forKey: .companions)
+        incoming = try values.decode([IncomingCompanionRequest].self, forKey: .incoming)
+        outgoing = try values.decodeIfPresent([IncomingCompanionRequest].self, forKey: .outgoing) ?? []
+    }
+}
+
+/// 兼容旧服务直接返回档案，以及新服务返回 `{ profile, requestMessage }` 的格式。
+struct IncomingCompanionRequest: Codable, Identifiable {
+    let profile: PublicProfile
+    let requestMessage: String?
+
+    var id: Int { profile.id }
+
+    private enum CodingKeys: String, CodingKey {
+        case profile
+        case requestMessage
+        case requestMessageSnake = "request_message"
+        case message
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if c.contains(.profile) {
+            profile = try c.decode(PublicProfile.self, forKey: .profile)
+        } else {
+            profile = try PublicProfile(from: decoder)
+        }
+        requestMessage = try c.decodeIfPresent(String.self, forKey: .requestMessage)
+            ?? c.decodeIfPresent(String.self, forKey: .requestMessageSnake)
+            ?? c.decodeIfPresent(String.self, forKey: .message)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(profile, forKey: .profile)
+        try c.encodeIfPresent(requestMessage, forKey: .requestMessage)
+    }
+}
+
+/// 「遇见」页的一张候选卡。内容只用来帮助彼此认识，关系状态始终由后端计算。
+struct MeetPerson: Decodable, Identifiable {
+    let profile: PublicProfile
+    let latestPost: Post?
+    let relation: Relation?
+
+    var id: Int { profile.id }
+}
+
+struct MeetList: Decodable {
+    let people: [MeetPerson]
+}
+
+enum ChatMessageKind: String, Codable {
+    case text
+    case image
+    case voice
+}
+
+/// 未能发出的消息只保存在本机；服务端永远不会收到这两个状态。
+enum ChatDeliveryState: String, Codable {
+    case sending
+    case failed
+}
+
+/// 消息附件 ID 在不同数据库迁移阶段可能是整数或随机字符串；客户端统一转成字符串使用。
+private struct ChatAttachmentID: Decodable {
+    let value: String
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(String.self) {
+            self.value = value
+        } else if let value = try? container.decode(Int.self) {
+            self.value = String(value)
+        } else {
+            throw DecodingError.typeMismatch(
+                String.self,
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "附件 ID 既不是字符串也不是整数"
+                )
+            )
+        }
+    }
+}
+
+struct ChatImageAttachment: Codable, Identifiable, Equatable {
+    let id: String
+
+    private enum CodingKeys: String, CodingKey { case id }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(ChatAttachmentID.self, forKey: .id).value
+    }
+
+    init(id: String) {
+        self.id = id
+    }
+}
+
+struct ChatVoiceAttachment: Codable, Identifiable, Equatable {
+    let id: String
+    let durationMs: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case durationMs = "duration_ms"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(ChatAttachmentID.self, forKey: .id).value
+        durationMs = max(0, try container.decodeIfPresent(Int.self, forKey: .durationMs) ?? 0)
+    }
+
+    init(id: String, durationMs: Int) {
+        self.id = id
+        self.durationMs = max(0, durationMs)
+    }
+
+    var durationText: String {
+        ChatMessage.durationText(milliseconds: durationMs)
+    }
+}
+
+/// 同频后的一封消息。没有在线状态、已读状态或未读计数，避免把聊天变成压力来源。
+struct ChatMessage: Codable, Identifiable, Equatable {
+    let id: String
+    let senderId: Int
+    let recipientId: Int
+    let content: String
+    let createdAt: Double
+    let kindRaw: String?
+    let images: [ChatImageAttachment]?
+    let voice: ChatVoiceAttachment?
+    let deliveryStateRaw: String?
+    let uploadIDs: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case senderId = "sender_id"
+        case recipientId = "recipient_id"
+        case content
+        case createdAt = "created_at"
+        case kindRaw = "kind"
+        case images
+        case voice
+        case deliveryStateRaw = "delivery_state"
+        case uploadIDs = "upload_ids"
+    }
+
+    init(
+        id: String,
+        senderId: Int,
+        recipientId: Int,
+        content: String,
+        createdAt: Double,
+        kindRaw: String?,
+        images: [ChatImageAttachment]?,
+        voice: ChatVoiceAttachment?,
+        deliveryStateRaw: String? = nil,
+        uploadIDs: [String]? = nil
+    ) {
+        self.id = id
+        self.senderId = senderId
+        self.recipientId = recipientId
+        self.content = content
+        self.createdAt = createdAt
+        self.kindRaw = kindRaw
+        self.images = images
+        self.voice = voice
+        self.deliveryStateRaw = deliveryStateRaw
+        self.uploadIDs = uploadIDs
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(ChatAttachmentID.self, forKey: .id).value
+        senderId = try container.decode(Int.self, forKey: .senderId)
+        recipientId = try container.decode(Int.self, forKey: .recipientId)
+        content = try container.decode(String.self, forKey: .content)
+        createdAt = try container.decode(Double.self, forKey: .createdAt)
+        kindRaw = try container.decodeIfPresent(String.self, forKey: .kindRaw)
+        images = try container.decodeIfPresent([ChatImageAttachment].self, forKey: .images)
+        voice = try container.decodeIfPresent(ChatVoiceAttachment.self, forKey: .voice)
+        deliveryStateRaw = try container.decodeIfPresent(String.self, forKey: .deliveryStateRaw)
+        uploadIDs = try container.decodeIfPresent([String].self, forKey: .uploadIDs)
+    }
+
+    var kind: ChatMessageKind {
+        if let kindRaw, let kind = ChatMessageKind(rawValue: kindRaw) { return kind }
+        if voice != nil { return .voice }
+        if !(images ?? []).isEmpty { return .image }
+        return .text
+    }
+
+    var chatImages: [ChatImageAttachment] { images ?? [] }
+
+    var deliveryState: ChatDeliveryState? {
+        deliveryStateRaw.flatMap(ChatDeliveryState.init(rawValue:))
+    }
+
+    var isPendingDelivery: Bool { deliveryState != nil }
+
+    func updatingDelivery(
+        _ deliveryState: ChatDeliveryState?,
+        uploadIDs: [String]? = nil
+    ) -> ChatMessage {
+        ChatMessage(
+            id: id,
+            senderId: senderId,
+            recipientId: recipientId,
+            content: content,
+            createdAt: createdAt,
+            kindRaw: kindRaw,
+            images: images,
+            voice: voice,
+            deliveryStateRaw: deliveryState?.rawValue,
+            uploadIDs: uploadIDs
+        )
+    }
+
+    var previewText: String {
+        switch kind {
+        case .text:
+            return content
+        case .image:
+            let count = chatImages.count
+            return count > 1 ? L10n.format("[图片] %lld 张", Int64(count)) : L10n.string("[图片]")
+        case .voice:
+            guard let voice else { return L10n.string("[语音]") }
+            return L10n.format("[语音] %@", voice.durationText)
+        }
+    }
+
+    static func durationText(milliseconds: Int) -> String {
+        let totalSeconds = max(0, Int((Double(milliseconds) / 1_000).rounded()))
+        return String(format: "%d:%02d", totalSeconds / 60, totalSeconds % 60)
+    }
+
+    /// 服务端当前使用毫秒时间戳；兼容测试或迁移时传入的秒级时间戳。
+    var date: Date {
+        Date(timeIntervalSince1970: createdAt > 10_000_000_000 ? createdAt / 1000 : createdAt)
+    }
+}
+
+/// 同频聊天列表的一项。不返回未读数、在线或最后活跃时间。
+struct Conversation: Decodable, Identifiable {
+    let profile: PublicProfile
+    let lastMessage: ChatMessage?
+
+    var id: Int { profile.id }
+}
+
+struct ConversationList: Decodable {
+    let conversations: [Conversation]
+}
+
+struct MessageList: Decodable {
+    let messages: [ChatMessage]
+}
+
+/// 已同频的人当前公开给所有同频关系的唯一轻轻说明。
+struct GentleStatusState: Decodable, Equatable {
+    let gentleStatus: String?
+}
+
+struct SentMessage: Decodable {
+    let message: ChatMessage
+}
+
+struct PostDetail: Codable {
+    let post: Post
+    let responses: [Response]
+}
+
+struct PostList: Decodable {
+    let posts: [Post]
+}
+
+struct PublicMoments: Codable {
+    let profile: PublicProfile
+    let posts: [Post]
+    let access: PersonalSpaceAccess?
+
+    init(profile: PublicProfile, posts: [Post], access: PersonalSpaceAccess? = nil) {
+        self.profile = profile
+        self.posts = posts
+        self.access = access
+    }
+}
+
+enum PersonalSpaceAccess: String, Codable {
+    case preview
+    case companion
+    case owner = "self"
+}
+
+/// 创建记录接口返回的刚写入内容。
+struct CreatedPost: Decodable {
+    let post: Post
+}
+
+/// 写入回应接口返回的服务端记录，不在客户端伪造一条本地互动。
+struct CreatedResponse: Decodable {
+    let response: Response
+}
+
+/// 自动分配的昵称，用户不能自己起。只为了让人能分清"这是同一个人"，
+/// 不是让人经营形象——所以顺序必须和网页版一致，同一个 id 两端显示同一个名字。
+enum Pseudonym {
+    private static let names = [
+        "风停了", "一只小岛", "静静", "晚安呀", "浅浅", "一片叶子", "慢慢来",
+        "远方来信", "轻轻地", "小满", "雾里", "晴天见", "安静的海", "小树",
+    ]
+    static func of(_ userId: Int) -> String {
+        let name = userId > 0 ? names[(userId - 1) % names.count] : names[0]
+        return L10n.string(name)
+    }
+}
+
+enum RelativeTime {
+    static func of(_ date: Date) -> String {
+        let s = Int(Date().timeIntervalSince(date))
+        if s < 60 { return L10n.string("刚刚") }
+        if s < 3600 { return L10n.format("%lld分钟前", Int64(s / 60)) }
+        if s < 86400 { return L10n.format("%lld小时前", Int64(s / 3600)) }
+        return L10n.format("%lld天前", Int64(s / 86400))
+    }
+}
