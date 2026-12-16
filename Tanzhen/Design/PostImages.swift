@@ -228,7 +228,7 @@ private actor PostImageRepository {
 
     init() {
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PostImages", isDirectory: true)
+            .appendingPathComponent(TanzhenEnvironment.localName("PostImages"), isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         cacheDirectory = directory
     }

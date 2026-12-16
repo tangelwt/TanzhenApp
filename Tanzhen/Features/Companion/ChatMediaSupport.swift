@@ -318,7 +318,7 @@ actor ChatLocalStore {
                 for: .applicationSupportDirectory,
                 in: .userDomainMask
             ).first!
-            self.rootURL = applicationSupport.appendingPathComponent("TanzhenChat", isDirectory: true)
+            self.rootURL = applicationSupport.appendingPathComponent(TanzhenEnvironment.localName("TanzhenChat"), isDirectory: true)
         }
         encoder.outputFormatting = [.sortedKeys]
     }

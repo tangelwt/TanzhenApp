@@ -12,6 +12,13 @@ final class TanzhenLinkTests: XCTestCase {
         XCTAssertEqual(API.serviceBase(configuredOrigin: "http://example.invalid").host, "aipeini.cn")
     }
 
+    func testBetaStorageUsesSeparateNamesWithoutRenamingProductionStorage() {
+        let production = API.serviceBase(configuredOrigin: nil)
+        let beta = API.serviceBase(configuredOrigin: "https://aipeini.cn/tanzhen-beta")
+        XCTAssertEqual(TanzhenEnvironment.localName("TanzhenChat", serviceBase: production), "TanzhenChat")
+        XCTAssertEqual(TanzhenEnvironment.localName("TanzhenChat", serviceBase: beta), "TanzhenChat.beta")
+    }
+
     func testCommunityFitCountsAllNineteenAnswersWithoutAdmissionThreshold() {
         var answers = CommunityFitAnswers()
         XCTAssertEqual(CommunityFitAnswers.questions.count, 19)

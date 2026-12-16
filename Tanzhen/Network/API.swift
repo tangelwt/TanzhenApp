@@ -27,10 +27,24 @@ enum APIError: LocalizedError {
     }
 }
 
+enum TanzhenEnvironment {
+    static let base = API.serviceBase(
+        configuredOrigin: Bundle.main.object(forInfoDictionaryKey: "TanzhenAPIOrigin") as? String
+    )
+
+    static let defaults: UserDefaults = base == API.serviceBase(configuredOrigin: nil)
+        ? .standard
+        : UserDefaults(suiteName: "com.aipeini.tanzhen.beta")!
+
+    static func localName(_ name: String, serviceBase: URL = TanzhenEnvironment.base) -> String {
+        serviceBase == API.serviceBase(configuredOrigin: nil) ? name : "\(name).beta"
+    }
+}
+
 /// 登录凭证存 Keychain，不放 UserDefaults——UserDefaults 是明文 plist，
 /// 备份和越狱设备上都能直接读到。
 enum TokenStore {
-    private static let service = "com.aipeini.tanzhen"
+    private static let service = TanzhenEnvironment.localName("com.aipeini.tanzhen")
     private static let account = "session-token"
 
     static var token: String? {
@@ -66,9 +80,7 @@ enum TokenStore {
 actor API {
     static let shared = API()
 
-    private let base = API.serviceBase(
-        configuredOrigin: Bundle.main.object(forInfoDictionaryKey: "TanzhenAPIOrigin") as? String
-    )
+    private let base = TanzhenEnvironment.base
     private let avatarCache = NSCache<NSString, NSData>()
     /// 同一张头像常会同时出现在导航、消息和同频页。合并并发读取，避免它们各自下载一遍。
     private var avatarLoads: [String: Task<Data, Error>] = [:]
@@ -95,7 +107,7 @@ actor API {
 
     private init() {
         var cacheDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("TanzhenMedia", isDirectory: true)
+            .appendingPathComponent(TanzhenEnvironment.localName("TanzhenMedia"), isDirectory: true)
             .appendingPathComponent("Avatars", isDirectory: true)
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         try? FileManager.default.setAttributes(

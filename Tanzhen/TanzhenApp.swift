@@ -13,6 +13,7 @@ struct TanzhenApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(session)
+                .defaultAppStorage(TanzhenEnvironment.defaults)
                 .tint(Theme.C.accent)
                 .preferredColorScheme(.light)   // 第一版只做浅色，先把一种做好
         }
@@ -141,7 +142,7 @@ final class Session: ObservableObject {
         profileRestoreError = nil
         todayMood = nil
         locallyBlockedUserIDs = []
-        UserDefaults.standard.removeObject(forKey: moodKey)
+        TanzhenEnvironment.defaults.removeObject(forKey: moodKey)
     }
 
     func markUserBlocked(_ userID: Int) {
@@ -173,13 +174,13 @@ final class Session: ObservableObject {
 
     func setTodayMood(_ mood: String) {
         todayMood = mood
-        UserDefaults.standard.set(todayKey(), forKey: moodKey)
-        UserDefaults.standard.set(mood, forKey: moodValKey)
+        TanzhenEnvironment.defaults.set(todayKey(), forKey: moodKey)
+        TanzhenEnvironment.defaults.set(mood, forKey: moodValKey)
     }
 
     private func restoreTodayMood() {
-        if UserDefaults.standard.string(forKey: moodKey) == todayKey() {
-            todayMood = UserDefaults.standard.string(forKey: moodValKey)
+        if TanzhenEnvironment.defaults.string(forKey: moodKey) == todayKey() {
+            todayMood = TanzhenEnvironment.defaults.string(forKey: moodValKey)
         }
     }
 
@@ -193,7 +194,7 @@ final class Session: ObservableObject {
 private enum MeCache {
     private static var fileURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("TanzhenProfile", isDirectory: true)
+            .appendingPathComponent(TanzhenEnvironment.localName("TanzhenProfile"), isDirectory: true)
             .appendingPathComponent("me.json")
     }
 
@@ -243,7 +244,7 @@ actor ContentSnapshotStore {
             self.rootURL = FileManager.default.urls(
                 for: .applicationSupportDirectory,
                 in: .userDomainMask
-            )[0].appendingPathComponent("TanzhenSnapshots", isDirectory: true)
+            )[0].appendingPathComponent(TanzhenEnvironment.localName("TanzhenSnapshots"), isDirectory: true)
         }
         encoder.outputFormatting = [.sortedKeys]
     }
