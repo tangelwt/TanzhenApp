@@ -1,4 +1,4 @@
-import { createPrivateKey, sign } from 'node:crypto';
+import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = 'https://api.appstoreconnect.apple.com';
@@ -6,6 +6,7 @@ const bundleID = 'com.aipeini.tanzhen';
 const keyID = required('ASC_KEY_ID');
 const issuer = required('ASC_ISSUER_ID');
 const groupID = required('TANZHEN_INTERNAL_GROUP_ID');
+const testerHash = required('TANZHEN_TESTER_SHA256').toLowerCase();
 const key = createPrivateKey(required('ASC_KEY_P8'));
 
 function required(name) {
@@ -57,22 +58,38 @@ if (!app) throw new Error(`The API key cannot access ${bundleID}.`);
 const groups = await list(`/v1/apps/${app.id}/betaGroups`);
 const group = groups.find(entry => entry.id === groupID && entry.attributes.isInternalGroup);
 if (!group) throw new Error('The configured group must be an internal TestFlight group on Tanzhen.');
+const testers = await list(`/v1/betaGroups/${group.id}/betaTesters`);
+const email = testers[0]?.attributes?.email;
+if (testers.length !== 1 || typeof email !== 'string' ||
+    createHash('sha256').update(email.trim().toLowerCase()).digest('hex') !== testerHash) {
+    throw new Error('The internal group must contain the confirmed iPhone tester only.');
+}
 
 if (process.argv.includes('--check-group')) {
     console.log('Verified access to Tanzhen and the configured internal TestFlight group.');
 } else {
     const version = required('BUILD_NUMBER');
     const deadline = Date.now() + 20 * 60_000;
+    const readyStates = new Set(['READY_FOR_BETA_TESTING', 'IN_BETA_TESTING']);
+    const stoppedStates = new Set(['EXPIRED', 'MISSING_EXPORT_COMPLIANCE', 'PROCESSING_EXCEPTION']);
     let build;
+    let internalState;
     do {
         [build] = await list('/v1/builds', { 'filter[app]': app.id, 'filter[version]': version, 'sort': '-uploadedDate' });
         const state = build?.attributes?.processingState;
-        if (state === 'VALID') break;
-        if (state === 'FAILED' || state === 'INVALID') throw new Error(`Apple flagged build ${version} as ${state}.`);
-        console.log(`Build ${version} is ${state ?? 'not visible yet'}.`);
+        if (build?.attributes?.expired || state === 'FAILED' || state === 'INVALID') {
+            throw new Error(`Apple flagged build ${version} as ${state}.`);
+        }
+        if (state === 'VALID') {
+            const detail = await request(`/v1/builds/${build.id}/buildBetaDetail`);
+            internalState = detail.data.attributes.internalBuildState;
+            if (stoppedStates.has(internalState)) throw new Error(`Internal testing requires attention: ${internalState}.`);
+            if (readyStates.has(internalState)) break;
+        }
+        console.log(`Build ${version} is ${internalState ?? state ?? 'not visible yet'}.`);
         await delay(25_000);
     } while (Date.now() < deadline);
-    if (build?.attributes?.processingState !== 'VALID') throw new Error(`Apple is still processing build ${version}.`);
+    if (!readyStates.has(internalState)) throw new Error(`Apple is still processing build ${version} for internal testing.`);
 
     const relation = `/v1/betaGroups/${group.id}/relationships/builds`;
     if (!(await list(relation)).some(item => item.id === build.id)) {

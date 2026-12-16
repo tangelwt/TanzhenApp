@@ -68,6 +68,7 @@ jobs:
       - name: Verify the app and the selected internal testing group
         env:
           TANZHEN_INTERNAL_GROUP_ID: ${{ vars.TANZHEN_INTERNAL_GROUP_ID }}
+          TANZHEN_TESTER_SHA256: ${{ secrets.TANZHEN_TESTER_SHA256 }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -88,6 +89,7 @@ jobs:
         env:
           BUILD_NUMBER: ${{ steps.upload.outputs.build_number }}
           TANZHEN_INTERNAL_GROUP_ID: ${{ vars.TANZHEN_INTERNAL_GROUP_ID }}
+          TANZHEN_TESTER_SHA256: ${{ secrets.TANZHEN_TESTER_SHA256 }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
