@@ -20,6 +20,9 @@ struct TanzhenApp: App {
     }
 
     private static func configureAppearance() {
+        // iOS 26 draws the navigation and tab bars with the system glass material.
+        if #available(iOS 26, *) { return }
+
         let primary = UIColor(Theme.C.text)
         let muted = UIColor(Theme.C.textMuted)
         let accent = UIColor(Theme.C.accent)

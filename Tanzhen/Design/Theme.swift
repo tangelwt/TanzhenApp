@@ -8,6 +8,7 @@ enum Theme {
 
     enum C {
         static let bg              = Color(hex: 0xFDFBF6)
+        static let tabBacking      = Color(hex: 0xF9F0E3)
         static let surface         = Color(hex: 0xFFFDFA)
         static let surfaceMuted    = Color(hex: 0xF3EDE4)
         static let text            = Color(hex: 0x332F29)
@@ -216,6 +217,46 @@ struct SlowQuestionBanner: View {
     }
 }
 
+struct WatercolorEmptyState<Actions: View>: View {
+    let artwork: String
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { proxy in
+                Image(artwork)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
+            }
+            .frame(height: 104)
+            .accessibilityHidden(true)
+
+            VStack(spacing: Theme.S.md) {
+                VStack(spacing: Theme.S.xs) {
+                    Text(title)
+                        .font(Theme.F.heading)
+                        .foregroundStyle(Theme.C.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(detail)
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.textSoft)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+                actions()
+            }
+            .padding(Theme.S.lg)
+            .frame(maxWidth: .infinity)
+        }
+        .card(padding: 0)
+    }
+}
+
 // MARK: - 便捷构造
 
 extension Color {
@@ -251,6 +292,33 @@ struct CardStyle: ViewModifier {
 extension View {
     func card(padding: CGFloat = Theme.S.lg) -> some View {
         modifier(CardStyle(padding: padding))
+    }
+
+    @ViewBuilder
+    func tabScrollMargins() -> some View {
+        if #available(iOS 26, *) {
+            contentMargins(.bottom, Theme.S.huge, for: .scrollContent)
+                .scrollEdgeEffectStyle(.hard, for: .bottom)
+        } else {
+            contentMargins(.bottom, Theme.S.huge, for: .scrollContent)
+        }
+    }
+
+    @ViewBuilder
+    func tabBackdrop() -> some View {
+        if #available(iOS 26, *) {
+            // Extend cream beneath the system tab bar while keeping scroll content above it.
+            safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear
+                    .frame(height: Theme.S.sm)
+                    .background(Theme.C.tabBacking, ignoresSafeAreaEdges: .bottom)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .background(Theme.C.bg, ignoresSafeAreaEdges: .all)
+        } else {
+            background(Theme.C.bg, ignoresSafeAreaEdges: .all)
+        }
     }
 }
 
@@ -292,36 +360,6 @@ struct OutlineButtonStyle: ButtonStyle {
                     .stroke(Theme.C.border, lineWidth: 1)
             )
             .opacity(configuration.isPressed ? 0.7 : 1)
-    }
-}
-
-/// 工具栏中紧凑的陶土色动作按钮。
-struct ToolbarActionButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.F.caption.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.vertical, 7)
-            .padding(.horizontal, 12)
-            .background(isEnabled ? Theme.C.accent : Theme.C.accentDisabled)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
-            .opacity(configuration.isPressed ? 0.82 : 1)
-    }
-}
-
-/// 柔和的圆形工具按钮，供添加、更多等次级动作使用。
-struct SoftIconButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(isEnabled ? Theme.C.accent : Theme.C.textDecorative)
-            .frame(width: 34, height: 34)
-            .background(Theme.C.surfaceMuted)
-            .clipShape(Circle())
-            .opacity(configuration.isPressed ? 0.72 : 1)
     }
 }
 

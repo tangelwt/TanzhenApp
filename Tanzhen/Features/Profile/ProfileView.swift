@@ -106,83 +106,64 @@ enum AvatarImagePreparer {
 
 struct ProfileView: View {
     @EnvironmentObject var session: Session
+    @Binding var showingRecognitionCard: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(TodayEncounterPause.storageKey) private var encounterPauseDays = Data()
     @AppStorage("tanzhen.moodWeatherByUser") private var moodWeatherDays = Data()
     @State private var today = Date()
-    @State private var editingTags = false
-    @State private var editingBoundaries = false
-    @State private var editingRegistrationCard = false
     @State private var showDeleteConfirm = false
     @State private var showFinalDeleteConfirm = false
-    @State private var showLogoutAllConfirm = false
     @State private var showQR = false
     @State private var doc: DocKind?
     @State private var error: String?
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.C.bg.ignoresSafeArea()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.S.lg) {
-                        if let me = session.me {
-                            headerCard(me)
-                            moodWeatherCard(userID: me.id)
-                            encounterPauseCard(userID: me.id)
-                            cornerLinks
-                            registrationCard(me)
-                            tagsCard(me)
-                            boundariesCard(me)
-                        } else {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, Theme.S.huge)
-                        }
-
-                        if let error {
-                            Text(L10n.string(error))
-                                .font(Theme.F.caption)
-                                .foregroundStyle(Theme.C.danger)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .card(padding: Theme.S.md)
-                        }
-
-                        docsCard
-                        dangerCard
-                        brandFooter
-
-                        Text("苏ICP备2026026725号-1")
-                            .font(Theme.F.tiny)
-                            .foregroundStyle(Theme.C.textMuted)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.S.lg) {
+                    if let me = session.me {
+                        headerCard(me)
+                        moodWeatherCard(userID: me.id)
+                        encounterPauseCard(userID: me.id)
+                        cornerLinks
+                    } else {
+                        ProgressView()
                             .frame(maxWidth: .infinity)
-                            .padding(.top, Theme.S.sm)
+                            .padding(.top, Theme.S.xxl)
                     }
-                    .padding(.horizontal, Theme.S.screenH)
-                    .padding(.top, Theme.S.sm)
-                    .padding(.bottom, Theme.S.huge)
+
+                    if let error {
+                        Text(L10n.string(error))
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .card(padding: Theme.S.md)
+                    }
+
+                    docsCard
+                    dangerCard
+                    brandFooter
+
+                    Text("苏ICP备2026026725号-1")
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(.horizontal, Theme.S.screenH)
+                .padding(.top, Theme.S.sm)
+                .background {
+                    CornerScrollBounce()
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
                 }
             }
+            .tabScrollMargins()
+            .tabBackdrop()
             .navigationTitle("我的角落")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                if session.me != nil {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            editingRegistrationCard = true
-                        } label: {
-                            Image(systemName: "pencil.line")
-                                .font(.system(size: 17, weight: .medium))
-                                .frame(width: 44, height: 44)
-                                .foregroundStyle(Theme.C.onAccent)
-                                .background(Theme.C.accentBtn, in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("编辑认识卡")
-                    }
-                }
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $showingRecognitionCard) {
+                MyRecognitionCardView()
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = Date() }
             .onChange(of: scenePhase) { _, phase in
@@ -192,50 +173,43 @@ struct ProfileView: View {
             .sheet(isPresented: $showQR) {
                 if let me = session.me { MyCodeView(me: me) }
             }
-            .sheet(isPresented: $editingTags) {
-                TagEditor(initial: session.me?.tags ?? []) { newTags in
-                    Task { await save(tags: newTags) }
-                }
-            }
-            .sheet(isPresented: $editingBoundaries) {
-                BoundaryEditor(initial: session.me?.boundaries ?? []) { newB in
-                    Task { await save(boundaries: newB) }
-                }
-            }
-            .sheet(isPresented: $editingRegistrationCard) {
-                if let me = session.me {
-                    RegistrationCardEditor(me: me) { profile in
-                        Task { await save(registrationProfile: profile) }
-                    }
-                }
-            }
         }
     }
 
     // MARK: - 卡片
 
     private func headerCard(_ me: Me) -> some View {
-        NavigationLink {
-            PersonalProfileView()
-        } label: {
-            HStack(spacing: Theme.S.md) {
-                ProfileAvatar(userID: me.id, avatarID: me.avatarId, size: 68)
-                VStack(alignment: .leading, spacing: Theme.S.xs) {
-                    Text(me.displayName)
-                        .font(Theme.F.title)
-                        .foregroundStyle(Theme.C.text)
-                    Text("个人主页与头像")
-                        .font(Theme.F.caption)
+        VStack(spacing: Theme.S.xs) {
+            NavigationLink {
+                PersonalProfileView()
+            } label: {
+                HStack(spacing: Theme.S.md) {
+                    ProfileAvatar(userID: me.id, avatarID: me.avatarId, size: 56)
+                    VStack(alignment: .leading, spacing: Theme.S.xs) {
+                        Text(me.displayName)
+                            .font(Theme.F.heading)
+                            .foregroundStyle(Theme.C.text)
+                        Text("个人主页与头像")
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.textMuted)
+                    }
+                    Spacer(minLength: Theme.S.sm)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.C.textMuted)
+                        .accessibilityHidden(true)
                 }
-                Spacer(minLength: Theme.S.sm)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.C.textMuted)
-                    .accessibilityHidden(true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            Button {
+                showingRecognitionCard = true
+            } label: {
+                cornerRow("我的认识卡", icon: "person.text.rectangle")
+                    .padding(.horizontal, Theme.S.md)
+                    .background(Theme.C.leafSoft, in: RoundedRectangle(cornerRadius: Theme.R.button))
+                    .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
     }
@@ -284,17 +258,17 @@ struct ProfileView: View {
                     Image(systemName: weather.symbol)
                         .symbolRenderingMode(.hierarchical)
                         .font(.title3)
-                        .foregroundStyle(weather.tint)
+                        .foregroundStyle(active ? Theme.C.leaf : weather.tint)
                         .accessibilityHidden(true)
                     Text(weather.title)
                         .font(Theme.F.tiny.weight(active ? .semibold : .medium))
-                        .foregroundStyle(active ? Theme.C.accent : Theme.C.textSoft)
+                        .foregroundStyle(active ? Theme.C.leaf : Theme.C.textSoft)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, Theme.S.xs)
                 .frame(minWidth: 44, maxWidth: .infinity, minHeight: 60)
-                .background(active ? Theme.C.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Theme.R.button))
+                .background(active ? Theme.C.leafSoft : .clear, in: RoundedRectangle(cornerRadius: Theme.R.button))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -328,7 +302,7 @@ struct ProfileView: View {
                 }
             }
         }
-        .tint(Theme.C.accentBtn)
+        .tint(Theme.C.leaf)
         .padding(Theme.S.lg)
         .background(Theme.C.leafSoft, in: RoundedRectangle(cornerRadius: Theme.R.card))
     }
@@ -346,33 +320,270 @@ struct ProfileView: View {
         .padding(.top, Theme.S.sm)
     }
 
+    private var cornerLinks: some View {
+        VStack(spacing: 0) {
+            NavigationLink {
+                RecordsView(embedded: true)
+            } label: {
+                cornerRow("我的记录", icon: "book.closed")
+            }
+            Divider()
+            NavigationLink {
+                SavedMomentsView()
+            } label: {
+                cornerRow("收藏的片刻", icon: "bookmark")
+            }
+            Divider()
+            NavigationLink {
+                CommunityFitAssessmentView()
+            } label: {
+                cornerRow("社区契合自测", icon: "checklist")
+            }
+            Divider()
+            Button {
+                showQR = true
+            } label: {
+                cornerRow("我的探真 ID", icon: "qrcode")
+            }
+        }
+        .buttonStyle(.plain)
+        .card(padding: Theme.S.sm)
+    }
+
+    private func cornerRow(_ title: LocalizedStringKey, icon: String) -> some View {
+        HStack(spacing: Theme.S.md) {
+            Image(systemName: icon)
+                .font(.body)
+                .frame(width: 22)
+                .foregroundStyle(Theme.C.leaf)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(Theme.F.body)
+                .foregroundStyle(Theme.C.text)
+            Spacer(minLength: Theme.S.xs)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.C.textMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, Theme.S.xs)
+        .frame(minHeight: 46)
+        .contentShape(Rectangle())
+    }
+
+    private var docsCard: some View {
+        VStack(spacing: 0) {
+            ForEach(DocKind.allCases) { kind in
+                Button { doc = kind } label: {
+                    settingsRow(Text(kind.title), showsDisclosure: true)
+                }
+                .buttonStyle(.plain)
+                if kind != DocKind.allCases.last {
+                    settingsDivider
+                }
+            }
+        }
+        .card(padding: 0)
+    }
+
+    private var dangerCard: some View {
+        VStack(spacing: 0) {
+            Button {
+                Task { await session.signOut() }
+            } label: {
+                settingsRow(Text("退出登录"), color: Theme.C.textSoft)
+            }
+            .buttonStyle(.plain)
+
+            settingsDivider
+
+            // App Store 5.1.1(v) 要求 App 内必须能自助注销
+            Button(role: .destructive) {
+                showDeleteConfirm = true
+            } label: {
+                settingsRow(Text("注销账号"), color: Theme.C.danger)
+            }
+            .buttonStyle(.plain)
+        }
+        .card(padding: 0)
+        .confirmationDialog("注销账号？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button("我要注销", role: .destructive) { showFinalDeleteConfirm = true }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("你写过的所有内容和回应都会被永久删除，无法恢复。")
+        }
+        .alert("真的确定吗？", isPresented: $showFinalDeleteConfirm) {
+            Button("确认永久删除", role: .destructive) { Task { await deleteAccount() } }
+            Button("再想想", role: .cancel) {}
+        } message: {
+            Text("这一步之后就找不回来了。")
+        }
+    }
+
+    private func settingsRow(_ title: Text, color: Color = Theme.C.text, showsDisclosure: Bool = false) -> some View {
+        HStack(spacing: Theme.S.md) {
+            title
+                .font(Theme.F.body)
+                .foregroundStyle(color)
+            Spacer(minLength: 0)
+            if showsDisclosure {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.C.textMuted)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, Theme.S.lg)
+        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var settingsDivider: some View {
+        Divider()
+            .overlay(Theme.C.borderSoft)
+            .padding(.horizontal, Theme.S.lg)
+    }
+
+    private func deleteAccount() async {
+        error = nil
+        do {
+            let ownerID = session.me?.id
+            try await API.shared.deleteAccount()
+            if let ownerID {
+                let now = Date()
+                encounterPauseDays = TodayEncounterPause.setting(false, for: ownerID, in: encounterPauseDays, now: now)
+                moodWeatherDays = DailyDeviceValue.setting(nil, for: ownerID, in: moodWeatherDays, now: now)
+                await ChatLocalStore.shared.removeAccount(ownerID: ownerID)
+                await ContentSnapshotStore.shared.removeAccount(ownerID: ownerID)
+                await API.shared.removeLocalAvatarData(userID: ownerID)
+            }
+            await session.signOut()
+        } catch {
+            showError(error.localizedDescription)
+        }
+    }
+
+    private func showError(_ message: String) {
+        error = message
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            if error == message { error = nil }
+        }
+    }
+}
+
+/// Keep native scrolling in the corner while stopping pull-down past the content.
+private struct CornerScrollBounce: UIViewRepresentable {
+    func makeUIView(context: Context) -> ScrollViewAttachment {
+        ScrollViewAttachment()
+    }
+
+    func updateUIView(_ view: ScrollViewAttachment, context: Context) {
+        view.disableBounce()
+    }
+
+    final class ScrollViewAttachment: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { disableBounce() }
+        }
+
+        func disableBounce() {
+            var ancestor = superview
+            while let view = ancestor {
+                if let scrollView = view as? UIScrollView {
+                    scrollView.bounces = false
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+    }
+}
+
+private struct MyRecognitionCardView: View {
+    @EnvironmentObject private var session: Session
+    @State private var editingRegistrationCard = false
+    @State private var editingTags = false
+    @State private var editingBoundaries = false
+    @State private var error: String?
+
+    var body: some View {
+        ScrollView {
+            if let me = session.me {
+                VStack(alignment: .leading, spacing: Theme.S.lg) {
+                    if let error {
+                        Text(L10n.string(error))
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    registrationCard(me)
+                    tagsCard(me)
+                    boundariesCard(me)
+                }
+                .padding(.horizontal, Theme.S.screenH)
+                .padding(.top, Theme.S.sm)
+            }
+        }
+        .tabScrollMargins()
+        .tabBackdrop()
+        .navigationTitle("我的认识卡")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if session.me != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        editingRegistrationCard = true
+                    } label: {
+                        Image(systemName: "pencil")
+                    }
+                    .tint(Theme.C.leaf)
+                    .accessibilityLabel("编辑认识卡")
+                }
+            }
+        }
+        .sheet(isPresented: $editingRegistrationCard) {
+            if let me = session.me {
+                RegistrationCardEditor(me: me) { profile in
+                    Task { await save(registrationProfile: profile) }
+                }
+            }
+        }
+        .sheet(isPresented: $editingTags) {
+            TagEditor(initial: session.me?.tags ?? []) { newTags in
+                Task { await save(tags: newTags) }
+            }
+        }
+        .sheet(isPresented: $editingBoundaries) {
+            BoundaryEditor(initial: session.me?.boundaries ?? []) { newBoundaries in
+                Task { await save(boundaries: newBoundaries) }
+            }
+        }
+    }
+
+    private func showError(_ message: String) {
+        error = message
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            if error == message { error = nil }
+        }
+    }
+
     private func registrationCard(_ me: Me) -> some View {
         VStack(alignment: .leading, spacing: Theme.S.md) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("我的认识卡")
-                        .font(Theme.F.name)
-                        .foregroundStyle(Theme.C.text)
-                    Text("只用于让遇见更有方向；不按热度推荐。")
-                        .font(Theme.F.tiny)
-                        .foregroundStyle(Theme.C.textMuted)
-                }
-                Spacer()
-                Button(L10n.string(me.needsRegistrationCard ? "补全" : "调整")) {
-                    editingRegistrationCard = true
-                }
+            Text("只用于让遇见更有方向；不按热度推荐。")
                 .font(Theme.F.caption)
-                .foregroundStyle(Theme.C.accent)
-            }
+                .foregroundStyle(Theme.C.textMuted)
 
             if me.hasCompletedCommunityAdaptation {
                 HStack(spacing: Theme.S.sm) {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 14))
-                        .foregroundStyle(Theme.C.accent)
+                        .foregroundStyle(Theme.C.leaf)
                     Text("已完成社区适配")
                         .font(Theme.F.caption)
-                        .foregroundStyle(Theme.C.textSoft)
+                        .foregroundStyle(Theme.C.leaf)
                     Spacer()
                     Text("确认内容仅自己可见")
                         .font(Theme.F.tiny)
@@ -398,10 +609,10 @@ struct ProfileView: View {
                         ForEach(tags, id: \.self) { tag in
                             Text(L10n.string(tag))
                                 .font(Theme.F.caption)
-                                .foregroundStyle(Theme.C.textSoft)
+                                .foregroundStyle(Theme.C.leaf)
                                 .padding(.vertical, 6)
                                 .padding(.horizontal, 12)
-                                .background(Theme.C.accentSoft)
+                                .background(Theme.C.leafSoft)
                                 .clipShape(Capsule())
                         }
                     }
@@ -417,7 +628,7 @@ struct ProfileView: View {
 
                 Text(L10n.string(me.matchingEnabled == false ? "已暂停用于遇见匹配" : "用于少量可解释的遇见推荐"))
                     .font(Theme.F.tiny)
-                    .foregroundStyle(Theme.C.textMuted)
+                    .foregroundStyle(Theme.C.leaf)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -429,7 +640,8 @@ struct ProfileView: View {
             Text(L10n.string(title))
                 .font(Theme.F.caption)
                 .foregroundStyle(Theme.C.textMuted)
-                .frame(width: 30, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 30, alignment: .leading)
             Text(L10n.string(value))
                 .font(Theme.F.caption)
                 .foregroundStyle(Theme.C.textSoft)
@@ -447,9 +659,9 @@ struct ProfileView: View {
                     ForEach(me.tags, id: \.self) { t in
                         Text(L10n.string(t))
                             .font(Theme.F.caption)
-                            .foregroundStyle(Theme.C.textSoft)
+                            .foregroundStyle(Theme.C.leaf)
                             .padding(.vertical, 6).padding(.horizontal, 12)
-                            .background(Theme.C.accentSoft)
+                            .background(Theme.C.leafSoft)
                             .clipShape(Capsule())
                     }
                 }
@@ -486,151 +698,13 @@ struct ProfileView: View {
         .card()
     }
 
-    private var cornerLinks: some View {
-        VStack(spacing: 0) {
-            NavigationLink {
-                RecordsView(embedded: true)
-            } label: {
-                cornerRow("我的记录", icon: "book.closed")
-            }
-            Divider()
-            NavigationLink {
-                SavedMomentsView()
-            } label: {
-                cornerRow("收藏的片刻", icon: "bookmark")
-            }
-            Divider()
-            NavigationLink {
-                CommunityFitAssessmentView()
-            } label: {
-                cornerRow("社区契合自测", icon: "checklist")
-            }
-            Divider()
-            Button {
-                showQR = true
-            } label: {
-                cornerRow("我的探真 ID", icon: "qrcode")
-            }
-        }
-        .buttonStyle(.plain)
-        .card(padding: Theme.S.md)
-    }
-
-    private func cornerRow(_ title: LocalizedStringKey, icon: String) -> some View {
-        HStack(spacing: Theme.S.md) {
-            Image(systemName: icon)
-                .font(.body)
-                .frame(width: 22)
-                .foregroundStyle(Theme.C.accent)
-                .accessibilityHidden(true)
-            Text(title)
-                .font(Theme.F.body)
-                .foregroundStyle(Theme.C.text)
-            Spacer(minLength: Theme.S.xs)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.C.textMuted)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, Theme.S.xs)
-        .frame(minHeight: 50)
-        .contentShape(Rectangle())
-    }
-
-    private var docsCard: some View {
-        VStack(spacing: 0) {
-            ForEach(DocKind.allCases) { k in
-                Button { doc = k } label: {
-                    HStack {
-                        Text(k.title).font(Theme.F.body).foregroundStyle(Theme.C.text)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12)).foregroundStyle(Theme.C.textMuted)
-                    }
-                    .padding(.vertical, 13)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(k.title)
-                if k != DocKind.allCases.last {
-                    Divider().background(Theme.C.borderSoft)
-                }
-            }
-        }
-        .card()
-    }
-
-    private var dangerCard: some View {
-        VStack(spacing: 0) {
-            Button {
-                Task { await session.signOut() }
-            } label: {
-                HStack {
-                    Text("退出登录").font(Theme.F.body).foregroundStyle(Theme.C.textSoft)
-                    Spacer()
-                }
-                .padding(.vertical, 13)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("退出登录")
-
-            Divider().background(Theme.C.borderSoft)
-
-            Button {
-                showLogoutAllConfirm = true
-            } label: {
-                HStack {
-                    Text("退出所有设备").font(Theme.F.body).foregroundStyle(Theme.C.textSoft)
-                    Spacer()
-                }
-                .padding(.vertical, 13)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("退出所有设备")
-
-            Divider().background(Theme.C.borderSoft)
-
-            // App Store 5.1.1(v) 要求 App 内必须能自助注销
-            Button {
-                showDeleteConfirm = true
-            } label: {
-                HStack {
-                    Text("注销账号").font(Theme.F.body).foregroundStyle(Theme.C.danger)
-                    Spacer()
-                }
-                .padding(.vertical, 13)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("注销账号")
-
-        }
-        .card()
-        .confirmationDialog("注销账号？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-            Button("我要注销", role: .destructive) { showFinalDeleteConfirm = true }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("你写过的所有内容和回应都会被永久删除，无法恢复。")
-        }
-        .confirmationDialog("退出所有设备？", isPresented: $showLogoutAllConfirm, titleVisibility: .visible) {
-            Button("退出所有设备", role: .destructive) { Task { await signOutAllDevices() } }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("出于安全考虑，所有已登录的设备都会需要重新验证邮箱。")
-        }
-        .confirmationDialog("真的确定吗？", isPresented: $showFinalDeleteConfirm, titleVisibility: .visible) {
-            Button("确认永久删除", role: .destructive) { Task { await deleteAccount() } }
-            Button("再想想", role: .cancel) {}
-        } message: {
-            Text("这一步之后就找不回来了。")
-        }
-    }
-
     private func cardHeader(_ title: String, edit: @escaping () -> Void) -> some View {
         HStack {
             Text(L10n.string(title)).font(Theme.F.name).foregroundStyle(Theme.C.text)
             Spacer()
             Button("编辑", action: edit)
                 .font(Theme.F.caption)
-                .foregroundStyle(Theme.C.accent)
+                .foregroundStyle(Theme.C.leaf)
         }
     }
 
@@ -655,45 +729,6 @@ struct ProfileView: View {
             error = nil
         } catch {
             showError(error.localizedDescription)
-        }
-    }
-
-    private func deleteAccount() async {
-        error = nil
-        do {
-            let ownerID = session.me?.id
-            try await API.shared.deleteAccount()
-            if let ownerID {
-                let now = Date()
-                encounterPauseDays = TodayEncounterPause.setting(false, for: ownerID, in: encounterPauseDays, now: now)
-                moodWeatherDays = DailyDeviceValue.setting(nil, for: ownerID, in: moodWeatherDays, now: now)
-                await ChatLocalStore.shared.removeAccount(ownerID: ownerID)
-                await ContentSnapshotStore.shared.removeAccount(ownerID: ownerID)
-                await API.shared.removeLocalAvatarData(userID: ownerID)
-            }
-            await session.signOut()
-        } catch {
-            showError(error.localizedDescription)
-        }
-    }
-
-    private func signOutAllDevices() async {
-        error = nil
-        do {
-            try await API.shared.signOutAllOtherDevices()
-            // 接口已经撤销了当前会话并清空 Keychain；这里仅更新界面状态，
-            // 不再向刚撤销的 token 发第二次退出请求。
-            await session.signOut()
-        } catch {
-            showError(error.localizedDescription)
-        }
-    }
-
-    private func showError(_ message: String) {
-        error = message
-        Task {
-            try? await Task.sleep(for: .seconds(4))
-            if error == message { error = nil }
         }
     }
 }
@@ -1256,9 +1291,9 @@ struct TagEditor: View {
                                 } label: {
                                     Text(L10n.string(t))
                                         .font(Theme.F.caption)
-                                        .foregroundStyle(selected.contains(t) ? Theme.C.accent : Theme.C.textMuted)
+                                        .foregroundStyle(selected.contains(t) ? Theme.C.leaf : Theme.C.textMuted)
                                         .padding(.vertical, 8).padding(.horizontal, 14)
-                                        .background(selected.contains(t) ? Theme.C.accentSoft : Color.clear)
+                                        .background(selected.contains(t) ? Theme.C.leafSoft : Color.clear)
                                         .clipShape(Capsule())
                                         .overlay(
                                             Capsule().stroke(
@@ -1327,9 +1362,9 @@ struct BoundaryEditor: View {
                                         } label: {
                                             Text(L10n.string(o))
                                                 .font(Theme.F.caption)
-                                                .foregroundStyle(values[item.k] == o ? Theme.C.accent : Theme.C.textMuted)
+                                                .foregroundStyle(values[item.k] == o ? Theme.C.leaf : Theme.C.textMuted)
                                                 .padding(.vertical, 7).padding(.horizontal, 13)
-                                                .background(values[item.k] == o ? Theme.C.accentSoft : Color.clear)
+                                                .background(values[item.k] == o ? Theme.C.leafSoft : Color.clear)
                                                 .clipShape(Capsule())
                                                 .overlay(
                                                     Capsule().stroke(
@@ -1452,7 +1487,7 @@ struct RegistrationCardEditor: View {
                                     .font(Theme.F.body)
                                     .foregroundStyle(Theme.C.text)
                             }
-                            .tint(Theme.C.accentBtn)
+                            .tint(Theme.C.leaf)
                         }
 
                         choices(title: "来到这里，你更想…", options: RegistrationOptions.connectionIntents, selection: $profile.connectionIntent)
@@ -1522,7 +1557,7 @@ struct RegistrationCardEditor: View {
                                     .foregroundStyle(Theme.C.textMuted)
                             }
                         }
-                        .tint(Theme.C.accentBtn)
+                        .tint(Theme.C.leaf)
                     }
                     .padding(Theme.S.xl)
                 }
@@ -1565,10 +1600,10 @@ struct RegistrationCardEditor: View {
         Button(action: action) {
             Text(L10n.string(title))
                 .font(Theme.F.caption)
-                .foregroundStyle(selected ? Theme.C.accent : Theme.C.textMuted)
+                .foregroundStyle(selected ? Theme.C.leaf : Theme.C.textMuted)
                 .padding(.vertical, 8)
                 .padding(.horizontal, 13)
-                .background(selected ? Theme.C.accentSoft : Color.clear)
+                .background(selected ? Theme.C.leafSoft : Color.clear)
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(selected ? Color.clear : Theme.C.border, lineWidth: 1))
         }

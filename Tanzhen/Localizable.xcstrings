@@ -8409,6 +8409,256 @@
         }
       }
     },
+    "小鹿": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deer"
+          }
+        }
+      }
+    },
+    "小刺猬": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hedgehog"
+          }
+        }
+      }
+    },
+    "小企鹅": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penguin"
+          }
+        }
+      }
+    },
+    "猫头鹰": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Owl"
+          }
+        }
+      }
+    },
+    "考拉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Koala"
+          }
+        }
+      }
+    },
+    "小熊猫": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Red panda"
+          }
+        }
+      }
+    },
+    "小仓鼠": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hamster"
+          }
+        }
+      }
+    },
+    "小鸭子": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duckling"
+          }
+        }
+      }
+    },
+    "小青蛙": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frog"
+          }
+        }
+      }
+    },
+    "海龟": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sea turtle"
+          }
+        }
+      }
+    },
+    "鲸鱼": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whale"
+          }
+        }
+      }
+    },
+    "小海豹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seal"
+          }
+        }
+      }
+    },
+    "羊驼": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alpaca"
+          }
+        }
+      }
+    },
+    "小浣熊": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raccoon"
+          }
+        }
+      }
+    },
+    "树懒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sloth"
+          }
+        }
+      }
+    },
+    "松树": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pine tree"
+          }
+        }
+      }
+    },
+    "向日葵": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunflower"
+          }
+        }
+      }
+    },
+    "绣球花": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hydrangea"
+          }
+        }
+      }
+    },
+    "枫叶": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maple leaf"
+          }
+        }
+      }
+    },
+    "小蘑菇": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mushroom"
+          }
+        }
+      }
+    },
+    "月亮": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moon"
+          }
+        }
+      }
+    },
+    "茶杯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teacup"
+          }
+        }
+      }
+    },
+    "一本书": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Book"
+          }
+        }
+      }
+    },
+    "灯塔": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lighthouse"
+          }
+        }
+      }
+    },
+    "窗台绿植": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windowsill plant"
+          }
+        }
+      }
+    },
     "慢慢一问": {
       "localizations": {
         "en": {
@@ -8779,6 +9029,16 @@
         }
       }
     },
+    "对方接受邀请后，你们就可以互写慢信。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once they accept, you can write letters to each other."
+          }
+        }
+      }
+    },
     "给 %@ 写慢信": {
       "localizations": {
         "en": {
@@ -8795,6 +9055,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No invitations right now"
+          }
+        }
+      }
+    },
+    "收到和发出的同频邀请都会出现在这里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invitations you send or receive appear here."
           }
         }
       }

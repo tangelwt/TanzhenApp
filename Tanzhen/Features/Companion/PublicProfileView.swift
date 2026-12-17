@@ -263,10 +263,10 @@ struct PublicProfileView: View {
                     ForEach(topics, id: \.self) { topic in
                         Text(L10n.string(topic))
                             .font(Theme.F.caption)
-                            .foregroundStyle(Theme.C.accent)
+                            .foregroundStyle(Theme.C.leaf)
                             .padding(.vertical, 6)
                             .padding(.horizontal, Theme.S.md)
-                            .background(Theme.C.accentSoft, in: Capsule())
+                            .background(Theme.C.leafSoft, in: Capsule())
                     }
                 }
                 .padding(.top, Theme.S.xs)
@@ -304,9 +304,9 @@ struct PublicProfileView: View {
             HStack(alignment: .top, spacing: Theme.S.md) {
                 Image(systemName: icon)
                     .font(Theme.F.body)
-                    .foregroundStyle(Theme.C.accent)
+                    .foregroundStyle(Theme.C.leaf)
                     .frame(width: 37, height: 37)
-                    .background(Theme.C.accentSoft, in: Circle())
+                    .background(Theme.C.leafSoft, in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Theme.S.xs) {
                     Text(L10n.string(title))

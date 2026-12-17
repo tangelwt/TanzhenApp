@@ -11,6 +11,11 @@ on:
         description: Upload the tested build to internal TestFlight
         type: boolean
         default: false
+      api_environment:
+        description: Backend used by the TestFlight build
+        type: choice
+        options: [production, beta]
+        default: production
       build_number:
         description: Override the automatically generated build number
         type: string
@@ -73,11 +78,11 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: node ci/distribute-testflight.mjs --check-group
-      - name: Verify the beta API, sign, and upload
+      - name: Verify the selected API, sign, and upload
         id: upload
         env:
           BUILD_NUMBER: ${{ inputs.build_number }}
-          TANZHEN_BETA_API_ORIGIN: ${{ vars.TANZHEN_BETA_API_ORIGIN }}
+          TANZHEN_API_ENVIRONMENT: ${{ inputs.api_environment }}
           IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
           IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
           IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}

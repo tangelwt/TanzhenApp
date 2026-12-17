@@ -14,8 +14,12 @@ final class TanzhenLinkTests: XCTestCase {
 
     func testBetaStorageUsesSeparateNamesWithoutRenamingProductionStorage() {
         let production = API.serviceBase(configuredOrigin: nil)
+        let explicitProduction = API.serviceBase(configuredOrigin: "https://aipeini.cn")
         let beta = API.serviceBase(configuredOrigin: "https://aipeini.cn/tanzhen-beta")
-        XCTAssertEqual(TanzhenEnvironment.localName("TanzhenChat", serviceBase: production), "TanzhenChat")
+        XCTAssertEqual(explicitProduction, production)
+        for name in ["com.aipeini.tanzhen", "TanzhenProfile", "TanzhenSnapshots", "TanzhenChat"] {
+            XCTAssertEqual(TanzhenEnvironment.localName(name, serviceBase: explicitProduction), name)
+        }
         XCTAssertEqual(TanzhenEnvironment.localName("TanzhenChat", serviceBase: beta), "TanzhenChat.beta")
     }
 
@@ -27,6 +31,14 @@ final class TanzhenLinkTests: XCTestCase {
         XCTAssertEqual(answers.matchedCount, 11)
         answers.responses[18] = true
         XCTAssertEqual(answers.matchedCount, 12)
+    }
+
+    func testIllustratedAvatarsHavePackagedImages() {
+        let avatars = IllustratedAvatar.allCases
+        XCTAssertEqual(avatars.count, 36)
+        for avatar in avatars {
+            XCTAssertNotNil(UIImage(named: avatar.assetName), "Missing avatar asset: \(avatar.assetName)")
+        }
     }
 
     func testSavedMomentsAreLocalToEachAccountAndCanBeRemoved() {

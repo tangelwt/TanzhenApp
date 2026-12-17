@@ -2,7 +2,7 @@
 set -euo pipefail
 
 required=(
-  TANZHEN_BETA_API_ORIGIN IOS_DISTRIBUTION_P12_BASE64 IOS_DISTRIBUTION_P12_PASSWORD
+  TANZHEN_API_ENVIRONMENT IOS_DISTRIBUTION_P12_BASE64 IOS_DISTRIBUTION_P12_PASSWORD
   IOS_PROVISIONING_PROFILE_BASE64 ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID
 )
 for name in "${required[@]}"; do
@@ -12,12 +12,13 @@ for name in "${required[@]}"; do
   fi
 done
 
-beta_origin="${TANZHEN_BETA_API_ORIGIN%/}"
-if [[ "$beta_origin" != https://* ]]; then
-  echo '::error::The beta API needs an HTTPS URL.'
-  exit 1
-fi
-curl --fail --silent --show-error --max-time 20 "$beta_origin/api/guest/meet" |
+case "$TANZHEN_API_ENVIRONMENT" in
+  production) api_origin='https://aipeini.cn' ;;
+  beta) api_origin='https://aipeini.cn/tanzhen-beta' ;;
+  *) echo '::error::Select the production or beta environment.'; exit 1 ;;
+esac
+printf 'TestFlight backend: %s (%s)\n' "$TANZHEN_API_ENVIRONMENT" "$api_origin"
+curl --fail --silent --show-error --max-time 20 "$api_origin/api/guest/meet" |
   python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin)["posts"], list)'
 
 build="${BUILD_NUMBER:-$((100 + GITHUB_RUN_NUMBER))}"
@@ -76,7 +77,15 @@ xcodebuild archive -project Tanzhen.xcodeproj -scheme Tanzhen -configuration Rel
   -destination 'generic/platform=iOS' -archivePath "$archive" \
   CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=Apple Distribution" \
   "DEVELOPMENT_TEAM=$expected_team" "PROVISIONING_PROFILE_SPECIFIER=$profile_name" \
-  "CURRENT_PROJECT_VERSION=$build" "TANZHEN_API_ORIGIN=$beta_origin"
+  "CURRENT_PROJECT_VERSION=$build" "TANZHEN_API_ORIGIN=$api_origin"
+
+app_info="$archive/Products/Applications/探真.app/Info.plist"
+if [[ "$(/usr/libexec/PlistBuddy -c 'Print :TanzhenAPIOrigin' "$app_info")" != "$api_origin" ||
+      "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_info")" != "$bundle_id" ]]; then
+  echo '::error::The signed archive has an unexpected API origin or Bundle ID.'
+  exit 1
+fi
+version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_info")"
 
 cat > "$signing_dir/ExportOptions.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -99,3 +108,5 @@ xcodebuild -exportArchive -archivePath "$archive" -exportPath "$RUNNER_TEMP/Tanz
   -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 printf 'Uploaded internal TestFlight build %s for %s.\n' "$build" "$bundle_id"
 printf 'build_number=%s\n' "$build" >> "$GITHUB_OUTPUT"
+printf '## TestFlight %s (%s)\n\nBackend: **%s** (%s)\n' \
+  "$version" "$build" "$TANZHEN_API_ENVIRONMENT" "$api_origin" >> "$GITHUB_STEP_SUMMARY"

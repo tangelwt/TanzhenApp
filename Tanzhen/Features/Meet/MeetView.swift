@@ -5,9 +5,9 @@ import UIKit
 /// 是否同频不改变公开片刻的可见性；任一方向拉黑后，双方才不再互相看见。
 struct MeetView: View {
     @EnvironmentObject private var session: Session
-    @Binding var selectedTab: AppTab
     @Binding var pendingReplyID: Int
     @Binding var pendingIntent: String
+    let openRecognitionCard: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(TodayEncounterPause.storageKey) private var encounterPauseDays = Data()
     @StateObject private var vm = EncounterVM()
@@ -17,24 +17,21 @@ struct MeetView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.C.bg.ignoresSafeArea()
-
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Theme.S.lg) {
-                        if encounterIsPaused {
-                            pausedContent
-                        } else {
-                            SlowQuestionBanner()
-                            momentPool
-                            if needsIntroductionCard { introductionPrompt }
-                        }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.S.lg) {
+                    if encounterIsPaused {
+                        pausedContent
+                    } else {
+                        SlowQuestionBanner()
+                        momentPool
+                        if needsIntroductionCard { introductionPrompt }
                     }
-                    .padding(.horizontal, Theme.S.screenH)
-                    .padding(.bottom, Theme.S.huge)
                 }
-                .refreshable { await reload() }
+                .padding(.horizontal, Theme.S.screenH)
             }
+            .tabScrollMargins()
+            .refreshable { await reload() }
+            .tabBackdrop()
             .navigationTitle("遇见")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -45,7 +42,8 @@ struct MeetView: View {
                         Label("写片刻", systemImage: "square.and.pencil")
                             .labelStyle(.titleAndIcon)
                     }
-                    .buttonStyle(ToolbarActionButtonStyle())
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.C.accent)
                     .accessibilityLabel("写下一段片刻")
                 }
             }
@@ -166,9 +164,7 @@ struct MeetView: View {
                 .font(Theme.F.caption)
                 .foregroundStyle(Theme.C.textMuted)
                 .lineSpacing(4)
-            Button("去填写认识卡") {
-                selectedTab = .profile
-            }
+            Button("去填写认识卡", action: openRecognitionCard)
             .buttonStyle(OutlineButtonStyle())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -696,10 +692,10 @@ struct EncounterPostCard: View {
                     if isOwn {
                         Text("我")
                             .font(Theme.F.tiny)
-                            .foregroundStyle(Theme.C.accent)
+                            .foregroundStyle(Theme.C.leaf)
                             .padding(.vertical, 2)
                             .padding(.horizontal, 6)
-                            .background(Theme.C.accentSoft)
+                            .background(Theme.C.leafSoft)
                             .clipShape(Capsule())
                     }
 

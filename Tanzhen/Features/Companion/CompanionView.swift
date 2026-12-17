@@ -45,12 +45,12 @@ struct CompanionView: View {
                         }
                     }
                     .padding(.horizontal, Theme.S.screenH)
-                    .padding(.bottom, Theme.S.huge)
                 }
+                .tabScrollMargins()
                 .refreshable { await reload() }
             }
             .padding(.top, Theme.S.sm)
-            .background(Theme.C.bg.ignoresSafeArea())
+            .tabBackdrop()
             .navigationTitle("同频")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -60,7 +60,7 @@ struct CompanionView: View {
                     } label: {
                         Image(systemName: "person.badge.plus")
                     }
-                    .buttonStyle(SoftIconButtonStyle())
+                    .tint(Theme.C.leaf)
                     .accessibilityLabel("添加同频")
                 }
             }
@@ -97,12 +97,12 @@ struct CompanionView: View {
                                 .font(Theme.F.tiny)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .foregroundStyle(Theme.C.accent)
-                                .background(Theme.C.accentSoft, in: Capsule())
+                                .foregroundStyle(Theme.C.leaf)
+                                .background(Theme.C.leafSoft, in: Capsule())
                         }
                     }
                     .font(Theme.F.name)
-                    .foregroundStyle(section == item ? Theme.C.accent : Theme.C.textMuted)
+                    .foregroundStyle(section == item ? Theme.C.leaf : Theme.C.textMuted)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(section == item ? Theme.C.surface : .clear, in: RoundedRectangle(cornerRadius: Theme.R.button))
                 }
@@ -117,15 +117,14 @@ struct CompanionView: View {
     @ViewBuilder
     private var contacts: some View {
         if visibleCompanions.isEmpty {
-            VStack(spacing: Theme.S.md) {
-                Text("还没有同频的人")
-                    .font(Theme.F.heading)
-                    .foregroundStyle(Theme.C.text)
+            WatercolorEmptyState(
+                artwork: "WatercolorRecognition",
+                title: "还没有同频的人",
+                detail: "对方接受邀请后，你们就可以互写慢信。"
+            ) {
                 Button("通过探真 ID 或二维码添加") { showingAdd = true }
                     .buttonStyle(OutlineButtonStyle())
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.S.huge)
         } else {
             ForEach(visibleCompanions) { profile in
                 HStack(spacing: Theme.S.sm) {
@@ -150,11 +149,13 @@ struct CompanionView: View {
     @ViewBuilder
     private var invitations: some View {
         if visibleIncoming.isEmpty && visibleOutgoing.isEmpty {
-            Text("暂时没有同频邀请")
-                .font(Theme.F.body)
-                .foregroundStyle(Theme.C.textMuted)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Theme.S.huge)
+            WatercolorEmptyState(
+                artwork: "WatercolorRecognition",
+                title: "暂时没有同频邀请",
+                detail: "收到和发出的同频邀请都会出现在这里。"
+            ) {
+                EmptyView()
+            }
         } else {
             ForEach(visibleIncoming) { request in
                 invitationCard(request, received: true)

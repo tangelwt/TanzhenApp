@@ -116,10 +116,14 @@ struct MainTabView: View {
     @Binding var pendingIntent: String
     /// 默认从「遇见」开始：它是产品的入口；消息和同频是关系建立后的去处。
     @State private var selectedTab: AppTab = .meet
+    @State private var showingRecognitionCard = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            MeetView(selectedTab: $selectedTab, pendingReplyID: $pendingReplyID, pendingIntent: $pendingIntent)
+            MeetView(pendingReplyID: $pendingReplyID, pendingIntent: $pendingIntent) {
+                selectedTab = .profile
+                showingRecognitionCard = true
+            }
                 .tabItem { Label("遇见", systemImage: "leaf") }
                 .tag(AppTab.meet)
 
@@ -131,9 +135,10 @@ struct MainTabView: View {
                 .tabItem { Label("慢信", systemImage: "envelope") }
                 .tag(AppTab.messages)
 
-            ProfileView()
+            ProfileView(showingRecognitionCard: $showingRecognitionCard)
                 .tabItem { Label("我的角落", systemImage: "person") }
                 .tag(AppTab.profile)
         }
+        .tint(Theme.C.accent)
     }
 }

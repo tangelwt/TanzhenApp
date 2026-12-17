@@ -137,6 +137,31 @@ enum IllustratedAvatar: String, CaseIterable, Identifiable {
     case sheep
     case meadow
     case flower
+    case deer
+    case hedgehog
+    case penguin
+    case owl
+    case koala
+    case redPanda = "red-panda"
+    case hamster
+    case duckling
+    case frog
+    case seaTurtle = "sea-turtle"
+    case whale
+    case seal
+    case alpaca
+    case raccoon
+    case sloth
+    case pineTree = "pine-tree"
+    case sunflower
+    case hydrangea
+    case mapleLeaf = "maple-leaf"
+    case mushroom
+    case moon
+    case teacup
+    case book
+    case lighthouse
+    case windowsillPlant = "windowsill-plant"
 
     private static let prefix = "illustration-"
 
@@ -161,6 +186,31 @@ enum IllustratedAvatar: String, CaseIterable, Identifiable {
         case .sheep:    L10n.string("小羊")
         case .meadow:   L10n.string("花草地")
         case .flower:   L10n.string("一朵花")
+        case .deer: L10n.string("小鹿")
+        case .hedgehog: L10n.string("小刺猬")
+        case .penguin: L10n.string("小企鹅")
+        case .owl: L10n.string("猫头鹰")
+        case .koala: L10n.string("考拉")
+        case .redPanda: L10n.string("小熊猫")
+        case .hamster: L10n.string("小仓鼠")
+        case .duckling: L10n.string("小鸭子")
+        case .frog: L10n.string("小青蛙")
+        case .seaTurtle: L10n.string("海龟")
+        case .whale: L10n.string("鲸鱼")
+        case .seal: L10n.string("小海豹")
+        case .alpaca: L10n.string("羊驼")
+        case .raccoon: L10n.string("小浣熊")
+        case .sloth: L10n.string("树懒")
+        case .pineTree: L10n.string("松树")
+        case .sunflower: L10n.string("向日葵")
+        case .hydrangea: L10n.string("绣球花")
+        case .mapleLeaf: L10n.string("枫叶")
+        case .mushroom: L10n.string("小蘑菇")
+        case .moon: L10n.string("月亮")
+        case .teacup: L10n.string("茶杯")
+        case .book: L10n.string("一本书")
+        case .lighthouse: L10n.string("灯塔")
+        case .windowsillPlant: L10n.string("窗台绿植")
         }
     }
 }
@@ -170,24 +220,15 @@ struct IllustratedAvatarPortrait: View {
     var size: CGFloat
 
     var body: some View {
-        Group {
-            if avatar == .flower {
-                Image(avatar.assetName)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(size * 0.1)
-            } else {
-                Image(avatar.assetName)
-                    .resizable()
-                    .scaledToFill()
-            }
-        }
-        .frame(width: size, height: size)
-        .background(Theme.C.surface)
-        .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 2))
-        .shadow(color: Theme.C.text.opacity(0.08), radius: 4, y: 1)
-        .accessibilityHidden(true)
+        Image(avatar.assetName)
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .background(Theme.C.surface)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 2))
+            .shadow(color: Theme.C.text.opacity(0.08), radius: 4, y: 1)
+            .accessibilityHidden(true)
     }
 }
 

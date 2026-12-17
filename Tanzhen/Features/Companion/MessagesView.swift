@@ -8,15 +8,21 @@ struct MessagesView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.C.bg.ignoresSafeArea()
-
+            Group {
                 if vm.loading && vm.conversations.isEmpty && !vm.hasLoadedLocal {
                     ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let error = vm.error, vm.conversations.isEmpty, !vm.hasLoadedLocal {
                     failedState(error)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if visibleConversations.isEmpty {
-                    emptyState
+                    ScrollView {
+                        emptyState
+                            .padding(.horizontal, Theme.S.screenH)
+                            .padding(.top, Theme.S.sm)
+                    }
+                    .tabScrollMargins()
+                    .refreshable { await reload() }
                 } else {
                     List {
                         ForEach(visibleConversations) { conversation in
@@ -31,19 +37,15 @@ struct MessagesView: View {
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
-                    .refreshable {
-                        guard let ownerID = session.me?.id else { return }
-                        await vm.load(ownerID: ownerID)
-                    }
+                    .tabScrollMargins()
+                    .refreshable { await reload() }
                 }
             }
+            .tabBackdrop()
             .navigationTitle("慢信")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .task(id: session.me?.id) {
-            guard let ownerID = session.me?.id else { return }
-            await vm.load(ownerID: ownerID)
-        }
+        .task(id: session.me?.id) { await reload() }
     }
 
     private var visibleConversations: [Conversation] {
@@ -51,22 +53,11 @@ struct MessagesView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: Theme.S.md) {
-            Image("WatercolorEmptyLetters")
-                .resizable()
-                .scaledToFill()
-                .frame(height: 116)
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: Theme.R.card))
-                .accessibilityHidden(true)
-            Text("还没有慢信")
-                .font(Theme.F.body)
-                .foregroundStyle(Theme.C.text)
-            Text("去「同频」里找一位联系人，留下一句想说的话。")
-                .font(Theme.F.caption)
-                .foregroundStyle(Theme.C.textMuted)
-                .multilineTextAlignment(.center)
-                .lineSpacing(4)
+        WatercolorEmptyState(
+            artwork: "WatercolorEmptyLetters",
+            title: "还没有慢信",
+            detail: "去「同频」里找一位联系人，留下一句想说的话。"
+        ) {
             Button("去同频") {
                 selectedTab = .companions
             }
@@ -78,15 +69,11 @@ struct MessagesView: View {
                     .foregroundStyle(Theme.C.textMuted)
                     .multilineTextAlignment(.center)
                 Button("重试同步") {
-                    Task {
-                        guard let ownerID = session.me?.id else { return }
-                        await vm.load(ownerID: ownerID)
-                    }
+                    Task { await reload() }
                 }
                 .buttonStyle(OutlineButtonStyle())
             }
         }
-        .padding(Theme.S.xxl)
     }
 
     private func failedState(_ error: String) -> some View {
@@ -95,14 +82,16 @@ struct MessagesView: View {
                 .font(Theme.F.body)
                 .foregroundStyle(Theme.C.textMuted)
             Button("重试") {
-                Task {
-                    guard let ownerID = session.me?.id else { return }
-                    await vm.load(ownerID: ownerID)
-                }
+                Task { await reload() }
             }
                 .buttonStyle(OutlineButtonStyle())
         }
         .padding(Theme.S.xxl)
+    }
+
+    private func reload() async {
+        guard let ownerID = session.me?.id else { return }
+        await vm.load(ownerID: ownerID)
     }
 
     private func conversationRow(_ conversation: Conversation) -> some View {
