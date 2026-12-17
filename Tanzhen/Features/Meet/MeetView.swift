@@ -214,9 +214,14 @@ struct MeetView: View {
         await vm.load(ownerID: ownerID)
     }
 
+    @AppStorage(MutedAuthorsStore.storageKey) private var mutedAuthors = Data()
+
     private var currentPosts: [Post] {
         let source = segment == 1 ? vm.friendPosts : vm.timelinePosts
-        return source.filter { !session.locallyBlockedUserIDs.contains($0.userId) }
+        let mutedIDs = session.me.map { MutedAuthorsStore.ids(for: $0.id, in: mutedAuthors) } ?? []
+        return source.filter {
+            !session.locallyBlockedUserIDs.contains($0.userId) && !mutedIDs.contains($0.userId)
+        }
     }
 
     private var currentError: String? {
@@ -465,6 +470,10 @@ struct EncounterPostCard: View {
     @State private var sending = false
     @State private var feedback: String?
     @State private var showingDeleteConfirmation = false
+    @State private var showingOptions = false
+    @State private var showingReportConfirmation = false
+    @State private var profileDestination: String?
+    @AppStorage(MutedAuthorsStore.storageKey) private var mutedAuthors = Data()
 
     init(
         post: Post,
@@ -525,16 +534,6 @@ struct EncounterPostCard: View {
                     }
                     .buttonStyle(.plain)
                 }
-
-                if isOwn, onDelete != nil {
-                    Button(role: .destructive) {
-                        showingDeleteConfirmation = true
-                    } label: {
-                        Label("删除", systemImage: "trash")
-                            .reactionChip(isDanger: true)
-                    }
-                    .buttonStyle(.plain)
-                }
             }
 
             if responseCount > 0 {
@@ -587,6 +586,140 @@ struct EncounterPostCard: View {
             }
         } message: {
             Text("文字、图片和收到的回应都会删除，无法恢复。")
+        }
+        .sheet(isPresented: $showingOptions) {
+            optionsSheet
+                .presentationDetents([.height(360)])
+                .presentationDragIndicator(.hidden)
+        }
+        .confirmationDialog("举报这条内容？", isPresented: $showingReportConfirmation, titleVisibility: .visible) {
+            Button("确定举报", role: .destructive) { Task { await reportPost() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("举报是匿名的，对方不会知道是谁举报的。我们会人工查看。")
+        }
+        .navigationDestination(item: $profileDestination) { publicID in
+            PublicProfileView(publicId: publicID, requestSource: .encounter)
+        }
+    }
+
+    /// 设计稿 Moment options：底部 sheet，衬线标题 + 关闭 X，图标行 + 分隔线。
+    private var optionsSheet: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("片刻选项")
+                    .font(Theme.F.heading)
+                    .foregroundStyle(Theme.C.text)
+                Spacer()
+                Button {
+                    showingOptions = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.C.textSoft)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭")
+            }
+            .padding(.bottom, Theme.S.sm)
+
+            if isOwn {
+                if let publicID = session.me?.publicId, !publicID.isEmpty {
+                    optionRow(icon: "person", title: L10n.string("查看我的认识卡")) {
+                        showingOptions = false
+                        profileDestination = publicID
+                    }
+                    optionDivider
+                }
+                saveOptionRow
+                if onDelete != nil {
+                    optionDivider
+                    optionRow(icon: "trash", title: L10n.string("删除片刻"), isDanger: true) {
+                        showingOptions = false
+                        showingDeleteConfirmation = true
+                    }
+                }
+            } else {
+                if let publicID = post.authorPublicId, !publicID.isEmpty {
+                    optionRow(icon: "person", title: L10n.string("查看认识卡")) {
+                        showingOptions = false
+                        profileDestination = publicID
+                    }
+                    optionDivider
+                }
+                saveOptionRow
+                optionDivider
+                optionRow(
+                    icon: "speaker.slash",
+                    title: L10n.format("在遇见中静音 %@", post.authorDisplayName)
+                ) {
+                    if let ownerID = session.me?.id {
+                        mutedAuthors = MutedAuthorsStore.muting(
+                            MutedAuthor(id: post.userId, name: post.authorDisplayName),
+                            for: ownerID,
+                            in: mutedAuthors
+                        )
+                        feedback = L10n.format("已静音 %@，可在设置里取消", post.authorDisplayName)
+                    }
+                    showingOptions = false
+                }
+                optionDivider
+                optionRow(icon: "flag", title: L10n.string("举报这条内容"), isDanger: true) {
+                    showingOptions = false
+                    showingReportConfirmation = true
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Theme.S.xl)
+        .padding(.top, Theme.S.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.C.bg)
+    }
+
+    @ViewBuilder
+    private var saveOptionRow: some View {
+        if let ownerID = session.me?.id {
+            let saved = SavedMomentsStore.ids(for: ownerID, in: savedMoments).contains(post.id)
+            optionRow(
+                icon: saved ? "bookmark.fill" : "bookmark",
+                title: L10n.string(saved ? "取消收藏片刻" : "收藏片刻")
+            ) {
+                savedMoments = SavedMomentsStore.toggling(post.id, for: ownerID, in: savedMoments)
+                showingOptions = false
+            }
+        }
+    }
+
+    private func optionRow(icon: String, title: String, isDanger: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Theme.S.md) {
+                Image(systemName: icon)
+                    .font(.system(size: 18))
+                    .frame(width: 24)
+                Text(title)
+                    .font(Theme.F.body)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(isDanger ? Theme.C.danger : Theme.C.text)
+            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var optionDivider: some View {
+        Divider().overlay(Theme.C.borderSoft)
+    }
+
+    private func reportPost() async {
+        do {
+            try await API.shared.report(postId: post.id, reason: "用户举报")
+            feedback = L10n.string("举报已收到，我们会人工查看。")
+        } catch {
+            feedback = error.localizedDescription
         }
     }
 
@@ -677,6 +810,17 @@ struct EncounterPostCard: View {
                     identity
                 }
                 Spacer()
+                Button {
+                    showingOptions = true
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.C.textSoft)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("片刻选项")
             }
             .padding(.bottom, 11)
 

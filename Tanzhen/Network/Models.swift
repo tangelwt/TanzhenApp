@@ -318,6 +318,43 @@ enum SavedMomentsStore {
     }
 }
 
+/// 遇见静音名单（本地，按账号）：静音后该作者片刻从遇见广场/好友空间隐藏，设置页可取消。
+struct MutedAuthor: Identifiable, Codable, Equatable {
+    let id: Int
+    let name: String
+}
+
+enum MutedAuthorsStore {
+    static let storageKey = "tanzhen.mutedAuthorsByUser"
+
+    static func authors(for userID: Int, in data: Data) -> [MutedAuthor] {
+        let lists = try? JSONDecoder().decode([String: [MutedAuthor]].self, from: data)
+        return lists?[String(userID)] ?? []
+    }
+
+    static func ids(for userID: Int, in data: Data) -> Set<Int> {
+        Set(authors(for: userID, in: data).map(\.id))
+    }
+
+    static func muting(_ author: MutedAuthor, for userID: Int, in data: Data) -> Data {
+        guard author.id > 0, userID > 0 else { return data }
+        var lists = (try? JSONDecoder().decode([String: [MutedAuthor]].self, from: data)) ?? [:]
+        let key = String(userID)
+        var authors = lists[key] ?? []
+        authors.removeAll { $0.id == author.id }
+        authors.insert(author, at: 0)
+        lists[key] = authors
+        return (try? JSONEncoder().encode(lists)) ?? data
+    }
+
+    static func unmuting(_ authorID: Int, for userID: Int, in data: Data) -> Data {
+        var lists = (try? JSONDecoder().decode([String: [MutedAuthor]].self, from: data)) ?? [:]
+        let key = String(userID)
+        lists[key]?.removeAll { $0.id == authorID }
+        return (try? JSONEncoder().encode(lists)) ?? data
+    }
+}
+
 struct Response: Identifiable, Codable, Equatable {
     let id: Int
     let postId: Int

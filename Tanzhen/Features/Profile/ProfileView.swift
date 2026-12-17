@@ -422,6 +422,7 @@ private struct CornerSettingsView: View {
     @State private var showFinalDeleteConfirm = false
     @State private var doc: DocKind?
     @State private var error: String?
+    @AppStorage(MutedAuthorsStore.storageKey) private var mutedAuthors = Data()
 
     var body: some View {
         ScrollView {
@@ -434,7 +435,9 @@ private struct CornerSettingsView: View {
                         .card(padding: Theme.S.md)
                         .padding(.bottom, Theme.S.md)
                 }
+                mutedCard
                 docsCard
+                    .padding(.top, Theme.S.md)
                 dangerCard
                     .padding(.top, Theme.S.md)
             }
@@ -445,6 +448,49 @@ private struct CornerSettingsView: View {
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $doc) { DocView(kind: $0) }
+    }
+
+    /// 遇见静音名单：静音的人片刻不在遇见出现，可在这里取消。
+    private var mutedCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("遇见中静音的人")
+                .font(Theme.F.name)
+                .foregroundStyle(Theme.C.text)
+                .padding(.horizontal, Theme.S.lg)
+                .padding(.top, Theme.S.lg)
+                .padding(.bottom, Theme.S.sm)
+            let authors = session.me.map { MutedAuthorsStore.authors(for: $0.id, in: mutedAuthors) } ?? []
+            if authors.isEmpty {
+                Text("还没有静音任何人。在遇见的片刻右上角点 … 可以静音。")
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Theme.C.textMuted)
+                    .padding(.horizontal, Theme.S.lg)
+                    .padding(.bottom, Theme.S.lg)
+            } else {
+                ForEach(authors) { author in
+                    HStack(spacing: Theme.S.md) {
+                        Text(author.name)
+                            .font(Theme.F.body)
+                            .foregroundStyle(Theme.C.text)
+                        Spacer(minLength: 0)
+                        Button("取消静音") {
+                            guard let ownerID = session.me?.id else { return }
+                            mutedAuthors = MutedAuthorsStore.unmuting(author.id, for: ownerID, in: mutedAuthors)
+                        }
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.accent)
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, Theme.S.lg)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    if author.id != authors.last?.id {
+                        settingsDivider
+                    }
+                }
+                .padding(.bottom, Theme.S.sm)
+            }
+        }
+        .card(padding: 0)
     }
 
     private var docsCard: some View {

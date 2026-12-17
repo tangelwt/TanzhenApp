@@ -9689,6 +9689,86 @@
           }
         }
       }
+    },
+    "片刻选项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moment options"
+          }
+        }
+      }
+    },
+    "查看我的认识卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View my recognition card"
+          }
+        }
+      }
+    },
+    "删除片刻": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete moment"
+          }
+        }
+      }
+    },
+    "在遇见中静音 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mute %@ in Encounter"
+          }
+        }
+      }
+    },
+    "已静音 %@，可在设置里取消": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muted %@. You can unmute in Settings."
+          }
+        }
+      }
+    },
+    "遇见中静音的人": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muted in Encounter"
+          }
+        }
+      }
+    },
+    "还没有静音任何人。在遇见的片刻右上角点 … 可以静音。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No one muted yet. Tap … on a moment in Encounter to mute."
+          }
+        }
+      }
+    },
+    "取消静音": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unmute"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
