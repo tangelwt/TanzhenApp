@@ -723,6 +723,40 @@ enum ChatMessageKind: String, Codable {
     case text
     case image
     case voice
+    /// 邮件式慢信：正文段落间可嵌图片/语音，顺序见 ChatMessage.segments。
+    case letter
+}
+
+/// 慢信正文的一段。旧消息没有 segments，按原附件式呈现。
+struct ChatLetterSegment: Codable, Equatable {
+    let type: String
+    let text: String?
+    let id: String?
+    let durationMs: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case type, text, id
+        case durationMs = "duration_ms"
+    }
+
+    init(type: String, text: String? = nil, id: String? = nil, durationMs: Int? = nil) {
+        self.type = type
+        self.text = text
+        self.id = id
+        self.durationMs = durationMs
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        type = try container.decode(String.self, forKey: .type)
+        text = try container.decodeIfPresent(String.self, forKey: .text)
+        id = try container.decodeIfPresent(ChatAttachmentID.self, forKey: .id)?.value
+        durationMs = try container.decodeIfPresent(Int.self, forKey: .durationMs)
+    }
+
+    var isText: Bool { type == "text" }
+    var isImage: Bool { type == "image" }
+    var isVoice: Bool { type == "voice" }
 }
 
 /// 未能发出的消息只保存在本机；服务端永远不会收到这两个状态。
@@ -805,6 +839,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     let voice: ChatVoiceAttachment?
     let deliveryStateRaw: String?
     let uploadIDs: [String]?
+    let segments: [ChatLetterSegment]?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -817,6 +852,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         case voice
         case deliveryStateRaw = "delivery_state"
         case uploadIDs = "upload_ids"
+        case segments
     }
 
     init(
@@ -829,7 +865,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         images: [ChatImageAttachment]?,
         voice: ChatVoiceAttachment?,
         deliveryStateRaw: String? = nil,
-        uploadIDs: [String]? = nil
+        uploadIDs: [String]? = nil,
+        segments: [ChatLetterSegment]? = nil
     ) {
         self.id = id
         self.senderId = senderId
@@ -841,6 +878,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         self.voice = voice
         self.deliveryStateRaw = deliveryStateRaw
         self.uploadIDs = uploadIDs
+        self.segments = segments
     }
 
     init(from decoder: Decoder) throws {
@@ -855,6 +893,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         voice = try container.decodeIfPresent(ChatVoiceAttachment.self, forKey: .voice)
         deliveryStateRaw = try container.decodeIfPresent(String.self, forKey: .deliveryStateRaw)
         uploadIDs = try container.decodeIfPresent([String].self, forKey: .uploadIDs)
+        segments = try container.decodeIfPresent([ChatLetterSegment].self, forKey: .segments)
     }
 
     var kind: ChatMessageKind {
@@ -865,6 +904,12 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     }
 
     var chatImages: [ChatImageAttachment] { images ?? [] }
+
+    var letterSegments: [ChatLetterSegment] { segments ?? [] }
+
+    var letterText: String {
+        letterSegments.filter(\.isText).compactMap(\.text).joined(separator: "\n\n")
+    }
 
     var deliveryState: ChatDeliveryState? {
         deliveryStateRaw.flatMap(ChatDeliveryState.init(rawValue:))
@@ -886,7 +931,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
             images: images,
             voice: voice,
             deliveryStateRaw: deliveryState?.rawValue,
-            uploadIDs: uploadIDs
+            uploadIDs: uploadIDs,
+            segments: segments
         )
     }
 
@@ -900,6 +946,12 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         case .voice:
             guard let voice else { return L10n.string("[语音]") }
             return L10n.format("[语音] %@", voice.durationText)
+        case .letter:
+            let text = letterText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { return text }
+            if letterSegments.contains(where: \.isImage) { return L10n.string("[图片]") }
+            if letterSegments.contains(where: \.isVoice) { return L10n.string("[语音]") }
+            return content
         }
     }
 

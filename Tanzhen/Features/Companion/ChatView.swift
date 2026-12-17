@@ -37,6 +37,9 @@ struct ChatView: View {
     @State private var showEndConfirm = false
     @State private var showBlockConfirm = false
     @State private var showAssistant = false
+    @State private var showLetterComposer = false
+    @State private var letterBlocks: [LetterDraftBlock] = [LetterDraftBlock(text: "")]
+    @State private var focusedLetterBlockID: UUID?
     @State private var showConnectionGuide = false
     @State private var showBoundaryMessagePicker = false
     @State private var showBoundaryMessageComposer = false
@@ -47,6 +50,7 @@ struct ChatView: View {
     @State private var fullScreenImage: ChatFullScreenImage?
     @State private var actionError: String?
     @FocusState private var composerFocused: Bool
+    @FocusState private var letterBlockFocused: UUID?
 
     init(profile: PublicProfile, focusComposerOnAppear: Bool = false) {
         self.profile = profile
@@ -131,12 +135,18 @@ struct ChatView: View {
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if presentation == .letter {
-                letterComposer
+                letterWriteBar
             } else {
                 composer
             }
         }
-        .fullScreenCover(isPresented: $showCamera) {
+        .navigationDestination(isPresented: $showLetterComposer) {
+            letterComposerSheet
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { showCamera && !showLetterComposer },
+            set: { showCamera = $0 }
+        )) {
             ChatCameraPicker { image in
                 showCamera = false
                 Task { await appendCameraImage(image) }
@@ -145,23 +155,37 @@ struct ChatView: View {
             }
             .ignoresSafeArea()
         }
-        .sheet(isPresented: $showVoiceRecorder) {
+        .sheet(isPresented: Binding(
+            get: { showVoiceRecorder && !showLetterComposer },
+            set: { showVoiceRecorder = $0 }
+        )) {
             VoiceRecorderSheet { data, durationMs in
                 let voice = PendingVoiceMessage(data: data, durationMs: durationMs)
-                pendingVoice = voice
-                Task { if await vm.sendVoice(voice) { pendingVoice = nil } }
+                if presentation == .letter {
+                    insertLetterBlock(LetterDraftBlock(voice: voice))
+                } else {
+                    pendingVoice = voice
+                    Task { if await vm.sendVoice(voice) { pendingVoice = nil } }
+                }
             }
         }
         .sheet(isPresented: $showConnectionGuide) {
             ChatConnectionGuideSheet(me: session.me, peer: profile)
         }
-        .sheet(isPresented: $showAssistant) {
+        .sheet(isPresented: Binding(
+            get: { showAssistant && !showLetterComposer },
+            set: { showAssistant = $0 }
+        )) {
             // AI 建议只填入输入框，绝不自动发送；发不发由用户决定。
-            AssistantPolishSheet(initialDraft: draft) { suggestion in
-                draft = suggestion
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(350))
-                    composerFocused = true
+            AssistantPolishSheet(initialDraft: presentation == .letter ? letterDraftText : draft) { suggestion in
+                if presentation == .letter {
+                    applyAssistantSuggestion(suggestion)
+                } else {
+                    draft = suggestion
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        composerFocused = true
+                    }
                 }
             }
         }
@@ -255,7 +279,11 @@ struct ChatView: View {
         .task {
             guard focusComposerOnAppear else { return }
             try? await Task.sleep(for: .milliseconds(450))
-            composerFocused = true
+            if presentation == .letter {
+                showLetterComposer = true
+            } else {
+                composerFocused = true
+            }
         }
     }
 
@@ -424,9 +452,9 @@ struct ChatView: View {
                     .stroke(Theme.C.borderSoft, lineWidth: 1)
             )
             .contextMenu {
-                if message.kind == .text {
+                if message.kind == .text || message.kind == .letter {
                     Button("复制", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.string = message.content
+                        UIPasteboard.general.string = message.kind == .letter ? message.letterText : message.content
                     }
                 }
                 Button("转发", systemImage: "arrowshape.turn.up.right") {
@@ -487,76 +515,202 @@ struct ChatView: View {
                     .font(Theme.F.caption)
                     .foregroundStyle(Theme.C.textMuted)
             }
+        case .letter:
+            letterSegmentsContent(message, isMine: isMine)
         }
     }
 
-    /// 写信区：一张信纸，称呼在上、落款在下，发送是「寄出这封信」。
-    private var letterComposer: some View {
-        VStack(spacing: Theme.S.sm) {
-            if !pendingImages.isEmpty {
-                pendingImagesTray
-            }
-
-            if let pendingVoice {
-                pendingVoiceRow(pendingVoice)
-            }
-
-            if let error = vm.sendError {
-                HStack(spacing: Theme.S.sm) {
-                    Text(L10n.string(error))
-                        .font(Theme.F.tiny)
-                        .foregroundStyle(Theme.C.danger)
-                    Spacer()
+    /// 信纸内按段落顺序呈现：文字、整幅图片、长方形语音框交错。
+    @ViewBuilder
+    private func letterSegmentsContent(_ message: ChatMessage, isMine: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Theme.S.md) {
+            ForEach(Array(message.letterSegments.enumerated()), id: \.offset) { _, segment in
+                if segment.isText, let text = segment.text, !text.isEmpty {
+                    Text(text)
+                        .font(.system(size: 16.5, design: .serif))
+                        .foregroundStyle(Color(hex: 0x453B32))
+                        .lineSpacing(10)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if segment.isImage, let imageID = segment.id {
+                    ChatImagesBubble(
+                        ownerID: session.me?.id ?? 0,
+                        peerID: profile.id,
+                        images: [ChatImageAttachment(id: imageID)],
+                        width: 300,
+                        onImageTap: { image in
+                            fullScreenImage = ChatFullScreenImage(image: image)
+                        }
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+                    .accessibilityLabel("信中的图片，轻点全屏查看")
+                } else if segment.isVoice, let voiceID = segment.id {
+                    letterVoiceBar(
+                        ChatVoiceAttachment(id: voiceID, durationMs: segment.durationMs ?? 0),
+                        isMine: isMine
+                    )
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-            VStack(alignment: .leading, spacing: Theme.S.sm) {
-                Text(L10n.format("亲爱的 %@：", profile.displayName))
-                    .font(.system(.body, design: .serif))
-                    .foregroundStyle(Color(hex: 0x453B32))
+    /// 长方形语音框：波纹 + 时长，点击播放/暂停。
+    private func letterVoiceBar(_ voice: ChatVoiceAttachment, isMine: Bool) -> some View {
+        Button {
+            Task {
+                guard let ownerID = session.me?.id else { return }
+                await voicePlayer.toggle(ownerID: ownerID, peerID: profile.id, voice: voice)
+            }
+        } label: {
+            HStack(spacing: Theme.S.md) {
+                if voicePlayer.downloadingID == voice.id {
+                    ProgressView().tint(Theme.C.accent)
+                } else {
+                    Image(systemName: voiceIcon(for: voice))
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                Image(systemName: "waveform")
+                    .font(.system(size: 20, weight: .medium))
+                if voicePlayer.playingID == voice.id {
+                    ProgressView(value: voicePlayer.progress)
+                        .tint(Theme.C.accent)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                Text(voice.durationText)
+                    .font(Theme.F.caption)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Theme.C.text)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.C.accentSoft)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous)
+                    .stroke(Theme.C.borderSoft, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .disabled(voicePlayer.downloadingID != nil)
+        .accessibilityLabel(L10n.format(isMine ? "我发送的语音，时长 %@" : "收到的语音，时长 %@", voice.durationText))
+        .accessibilityHint(L10n.string(voicePlayer.playingID == voice.id ? "轻点停止播放" : "轻点播放"))
+    }
 
-                TextField(
-                    L10n.string(pendingImages.isEmpty ? "慢慢写，不用急着说完…" : "先寄出图片…"),
-                    text: $draft,
-                    axis: .vertical
+    /// 历史页底部只留写信入口，不遮挡往来信件；点钢笔才打开写信页。
+    private var letterWriteBar: some View {
+        VStack(spacing: 0) {
+            PostRule()
+            Button {
+                showLetterComposer = true
+            } label: {
+                HStack(spacing: Theme.S.md) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.C.accent)
+                    Text(L10n.format("给 %@ 写一封信", profile.displayName))
+                        .font(Theme.F.body)
+                        .foregroundStyle(Theme.C.textMuted)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 18)
+                .frame(minHeight: 52)
+                .background(Theme.C.surface)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.C.borderSoft, lineWidth: 1))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, Theme.S.screenH)
+            .padding(.vertical, 10)
+            .accessibilityLabel(L10n.format("给 %@ 写一封信", profile.displayName))
+        }
+        .background(Theme.C.bg)
+    }
+
+    /// 写信页：一张信纸，段落间可插入图片/语音，像邮箱一样自由排版。
+    private var letterComposerSheet: some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.S.md) {
+                    HStack(spacing: 13) {
+                        ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.format("寄给 %@", profile.displayName))
+                                .font(Theme.F.name)
+                                .foregroundStyle(Theme.C.text)
+                            Text("图片和语音可以插在段落中间")
+                                .font(Theme.F.tiny)
+                                .foregroundStyle(Theme.C.textMuted)
+                        }
+                        Spacer(minLength: 0)
+                    }
+
+                    Text(L10n.format("亲爱的 %@：", profile.displayName))
+                        .font(.system(.body, design: .serif))
+                        .foregroundStyle(Color(hex: 0x453B32))
+
+                    ForEach($letterBlocks) { $block in
+                        letterBlockEditor($block)
+                    }
+
+                    Text(session.me?.displayName ?? "")
+                        .font(.system(.body, design: .serif))
+                        .foregroundStyle(Color(hex: 0x453B32))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+
+                    if let error = vm.sendError {
+                        Text(L10n.string(error))
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.danger)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(hex: 0xF9F3E8))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
+                        .stroke(Theme.C.borderSoft, lineWidth: 1)
                 )
-                .font(.system(size: 16.5, design: .serif))
-                .foregroundStyle(Color(hex: 0x453B32))
-                .lineLimit(2...8)
-                .focused($composerFocused)
-                .disabled(!pendingImages.isEmpty || pendingVoice != nil)
-
+                .padding(.horizontal, Theme.S.screenH)
+                .padding(.vertical, Theme.S.md)
+            }
+            .background(Theme.C.bg.ignoresSafeArea())
+            .navigationTitle("写一封信")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 HStack(spacing: Theme.S.sm) {
                     mediaMenu
 
                     Button {
-                        composerFocused = false
+                        letterBlockFocused = nil
                         showAssistant = true
                     } label: {
                         composerIcon("sparkles")
                     }
                     .buttonStyle(.plain)
-                    .disabled(vm.isSending || !pendingImages.isEmpty || pendingVoice != nil)
+                    .disabled(vm.isSending)
                     .accessibilityLabel("帮我想想（AI 助手）")
 
                     Button {
                         voicePlayer.stop()
-                        composerFocused = false
+                        letterBlockFocused = nil
                         showVoiceRecorder = true
                     } label: {
                         composerIcon("mic")
                     }
                     .buttonStyle(.plain)
-                    .disabled(vm.isSending || !pendingImages.isEmpty || pendingVoice != nil)
-                    .accessibilityLabel("录制语音消息")
+                    .disabled(vm.isSending || letterVoiceCount >= 4)
+                    .accessibilityLabel("插入语音")
 
                     Spacer(minLength: 0)
-
-                    Text(session.me?.displayName ?? "")
-                        .font(.system(.body, design: .serif))
-                        .foregroundStyle(Theme.C.textMuted)
-                        .lineLimit(1)
 
                     Button {
                         Task { await sendComposerContent() }
@@ -566,40 +720,164 @@ struct ChatView: View {
                                 .tint(.white)
                                 .frame(minWidth: 104, minHeight: 44)
                         } else {
-                            Label(
-                                L10n.string(pendingImages.isEmpty ? "寄出这封信" : "寄出图片"),
-                                systemImage: "envelope"
-                            )
-                            .font(Theme.F.caption.weight(.semibold))
-                            .frame(minHeight: 44)
-                            .padding(.horizontal, Theme.S.md)
+                            Label("寄出这封信", systemImage: "envelope")
+                                .font(Theme.F.caption.weight(.semibold))
+                                .frame(minHeight: 44)
+                                .padding(.horizontal, Theme.S.md)
                         }
                     }
                     .foregroundStyle(.white)
-                    .background(canSend ? Theme.C.accentBtn : Color(hex: 0xD58A68), in: Capsule())
+                    .background(canSendLetter ? Theme.C.accentBtn : Color(hex: 0xD58A68), in: Capsule())
                     .buttonStyle(.plain)
-                    .disabled(!canSend || vm.isSending)
-                    .accessibilityLabel(L10n.string(pendingImages.isEmpty ? "寄出这封信" : "寄出图片"))
+                    .disabled(!canSendLetter || vm.isSending)
+                    .accessibilityLabel("寄出这封信")
+                }
+                .padding(.horizontal, Theme.S.screenH)
+                .padding(.vertical, 10)
+                .background(Theme.C.bg)
+                .overlay(alignment: .top) { PostRule() }
+            }
+            .sheet(isPresented: $showAssistant) {
+                AssistantPolishSheet(initialDraft: letterDraftText) { suggestion in
+                    applyAssistantSuggestion(suggestion)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
-            .background(Color(hex: 0xF9F3E8))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
+            .sheet(isPresented: $showVoiceRecorder) {
+                VoiceRecorderSheet { data, durationMs in
+                    insertLetterBlock(LetterDraftBlock(
+                        voice: PendingVoiceMessage(data: data, durationMs: durationMs)
+                    ))
+                }
+            }
+            .fullScreenCover(isPresented: $showCamera) {
+                ChatCameraPicker { image in
+                    showCamera = false
+                    Task { await appendCameraImage(image) }
+                } onCancel: {
+                    showCamera = false
+                }
+                .ignoresSafeArea()
+            }
+    }
+
+    @ViewBuilder
+    private func letterBlockEditor(_ block: Binding<LetterDraftBlock>) -> some View {
+        if block.wrappedValue.text != nil {
+            TextField(
+                "慢慢写，不用急着说完…",
+                text: Binding(
+                    get: { block.wrappedValue.text ?? "" },
+                    set: { block.wrappedValue.text = $0 }
+                ),
+                axis: .vertical
+            )
+            .font(.system(size: 16.5, design: .serif))
+            .foregroundStyle(Color(hex: 0x453B32))
+            .lineLimit(1...12)
+            .focused($letterBlockFocused, equals: block.wrappedValue.id)
+            .onChange(of: letterBlockFocused) { _, focused in
+                if focused == block.wrappedValue.id { focusedLetterBlockID = focused }
+            }
+        } else if let image = block.wrappedValue.image {
+            ZStack(alignment: .topTrailing) {
+                Image(uiImage: image.image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+                Button {
+                    removeLetterBlock(block.wrappedValue.id)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.white, Theme.C.textMuted)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("移除这张图片")
+            }
+        } else if let voice = block.wrappedValue.voice {
+            HStack(spacing: Theme.S.md) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Theme.C.accent)
+                Text("语音 \(ChatMessage.durationText(milliseconds: voice.durationMs))")
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Theme.C.text)
+                Spacer(minLength: 0)
+                Button {
+                    removeLetterBlock(block.wrappedValue.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .foregroundStyle(Theme.C.textMuted)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("移除这段语音")
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 16)
+            .background(Theme.C.accentSoft)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous)
                     .stroke(Theme.C.borderSoft, lineWidth: 1)
             )
         }
-        .padding(.horizontal, Theme.S.screenH)
-        .padding(.top, 10)
-        .padding(.bottom, Theme.S.sm)
-        .background(Theme.C.bg)
-        .overlay(alignment: .top) { PostRule() }
     }
 
-    // MARK: - 旧气泡呈现（保留停用，勿删；presentation 改回 .bubble 即启用）
+    private var letterDraftText: String {
+        letterBlocks.compactMap(\.text).joined(separator: "\n\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var letterImageCount: Int { letterBlocks.filter { $0.image != nil }.count }
+    private var letterVoiceCount: Int { letterBlocks.filter { $0.voice != nil }.count }
+
+    private var canSendLetter: Bool {
+        let hasContent = letterBlocks.contains {
+            $0.image != nil || $0.voice != nil
+                || !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return hasContent
+            && !preparingImages
+            && letterDraftText.count <= ChatVM.maximumLength
+            && letterImageCount <= ChatImagePreparer.maximumCount
+            && letterVoiceCount <= 4
+    }
+
+    /// 在当前段落之后插入媒体，并补一个空文字段继续写。
+    private func insertLetterBlock(_ block: LetterDraftBlock) {
+        if let focusedLetterBlockID,
+           let index = letterBlocks.firstIndex(where: { $0.id == focusedLetterBlockID }) {
+            letterBlocks.insert(block, at: index + 1)
+            letterBlocks.insert(LetterDraftBlock(text: ""), at: index + 2)
+        } else {
+            letterBlocks.append(block)
+            letterBlocks.append(LetterDraftBlock(text: ""))
+        }
+    }
+
+    private func removeLetterBlock(_ id: UUID) {
+        letterBlocks.removeAll { $0.id == id }
+        if letterBlocks.isEmpty { letterBlocks = [LetterDraftBlock(text: "")] }
+    }
+
+    private func applyAssistantSuggestion(_ suggestion: String) {
+        // AI 只润色文字段，不动图片/语音的位置。
+        if let focusedLetterBlockID,
+           let index = letterBlocks.firstIndex(where: { $0.id == focusedLetterBlockID && $0.text != nil }) {
+            letterBlocks[index].text = suggestion
+        } else if let index = letterBlocks.firstIndex(where: { $0.text != nil }) {
+            letterBlocks[index].text = suggestion
+        } else {
+            letterBlocks.insert(LetterDraftBlock(text: suggestion), at: 0)
+        }
+    }
+
+
+        // MARK: - 旧气泡呈现（保留停用，勿删；presentation 改回 .bubble 即启用）
 
     @ViewBuilder
     private func messageRow(_ message: ChatMessage) -> some View {
@@ -629,9 +907,9 @@ struct ChatView: View {
 
                     messageContent(message, isMine: isMine)
                         .contextMenu {
-                            if message.kind == .text {
+                            if message.kind == .text || message.kind == .letter {
                                 Button("复制", systemImage: "doc.on.doc") {
-                                    UIPasteboard.general.string = message.content
+                                    UIPasteboard.general.string = message.kind == .letter ? message.letterText : message.content
                                 }
                             }
                             Button("转发", systemImage: "arrowshape.turn.up.right") {
@@ -739,6 +1017,15 @@ struct ChatView: View {
             } else {
                 unavailableMediaBubble("语音暂时不可用", isMine: isMine)
             }
+        case .letter:
+            // 气泡形态保留停用；慢信在气泡里只显示文字预览。
+            Text(message.previewText)
+                .font(Theme.F.body)
+                .foregroundStyle(isMine ? Theme.C.onAccent : Theme.C.text)
+                .padding(.vertical, 11)
+                .padding(.horizontal, 16)
+                .background(isMine ? Theme.C.chatOutgoing : Theme.C.chatIncoming)
+                .clipShape(bubbleShape(isMine: isMine))
         }
     }
 
@@ -927,8 +1214,9 @@ struct ChatView: View {
             maxSelectionCount: max(1, remainingImageSlots),
             matching: .images
         )
-        .disabled(vm.isSending || pendingVoice != nil || remainingImageSlots == 0 || preparingImages)
-        .accessibilityLabel("添加图片")
+        .disabled(vm.isSending || preparingImages || remainingImageSlots == 0
+            || (presentation == .bubble && pendingVoice != nil))
+        .accessibilityLabel(presentation == .letter ? "插入图片" : "添加图片")
     }
 
     private func composerIcon(_ name: String) -> some View {
@@ -1033,7 +1321,8 @@ struct ChatView: View {
     }
 
     private var remainingImageSlots: Int {
-        max(0, ChatImagePreparer.maximumCount - pendingImages.count)
+        let used = presentation == .letter ? letterImageCount : pendingImages.count
+        return max(0, ChatImagePreparer.maximumCount - used)
     }
 
     private func appendPhotoItems(_ items: [PhotosPickerItem]) async {
@@ -1049,7 +1338,11 @@ struct ChatView: View {
         for item in items.prefix(capacity) {
             if let image = await ChatImagePreparer.prepare(item) { prepared.append(image) }
         }
-        pendingImages.append(contentsOf: prepared)
+        if presentation == .letter {
+            for image in prepared { insertLetterBlock(LetterDraftBlock(image: image)) }
+        } else {
+            pendingImages.append(contentsOf: prepared)
+        }
         selectedPhotoItems = []
         preparingImages = false
 
@@ -1067,7 +1360,11 @@ struct ChatView: View {
             actionError = L10n.string("这张照片没能准备好，请重新拍摄")
             return
         }
-        pendingImages.append(prepared)
+        if presentation == .letter {
+            insertLetterBlock(LetterDraftBlock(image: prepared))
+        } else {
+            pendingImages.append(prepared)
+        }
     }
 
     private func openCamera() async {
@@ -1095,6 +1392,15 @@ struct ChatView: View {
     }
 
     private func sendComposerContent() async {
+        if presentation == .letter {
+            if await vm.sendLetter(letterBlocks) {
+                letterBlocks = [LetterDraftBlock(text: "")]
+                focusedLetterBlockID = nil
+                letterBlockFocused = nil
+                showLetterComposer = false
+            }
+            return
+        }
         if !pendingImages.isEmpty {
             await sendPendingImages()
             return
@@ -1614,6 +1920,45 @@ private struct ForwardMessageSheet: View {
                 )
                 guard let sentVoice = sent.voice else { throw APIError.decoding }
                 localMedia[sentVoice.id] = data
+            case .letter:
+                var uploadSegments: [ChatLetterSegment] = []
+                var sourceMedia: [Data] = []
+                for segment in message.letterSegments {
+                    if segment.isText, let text = segment.text {
+                        uploadSegments.append(ChatLetterSegment(type: "text", text: text))
+                    } else if segment.isImage, let imageID = segment.id {
+                        let data = try await ChatLocalStore.shared.mediaData(
+                            ownerID: ownerID, peerID: sourceUserID, attachmentID: imageID
+                        )
+                        let uploadID = try await API.shared.uploadMessageMedia(
+                            to: profile.id, kind: .image, data: data, onProgress: { _ in }
+                        )
+                        uploadSegments.append(ChatLetterSegment(type: "image", id: uploadID))
+                        sourceMedia.append(data)
+                    } else if segment.isVoice, let voiceID = segment.id {
+                        let data = try await ChatLocalStore.shared.mediaData(
+                            ownerID: ownerID, peerID: sourceUserID, attachmentID: voiceID
+                        )
+                        let uploadID = try await API.shared.uploadMessageMedia(
+                            to: profile.id, kind: .voice, data: data,
+                            durationMs: segment.durationMs, onProgress: { _ in }
+                        )
+                        uploadSegments.append(ChatLetterSegment(
+                            type: "voice", id: uploadID, durationMs: segment.durationMs
+                        ))
+                        sourceMedia.append(data)
+                    }
+                }
+                sent = try await API.shared.sendLetterMessage(
+                    to: profile.id, segments: uploadSegments, clientID: UUID().uuidString
+                )
+                let sentMediaIDs = sent.letterSegments.compactMap { segment -> String? in
+                    (segment.isImage || segment.isVoice) ? segment.id : nil
+                }
+                guard sentMediaIDs.count == sourceMedia.count else { throw APIError.decoding }
+                localMedia = Dictionary(uniqueKeysWithValues: zip(sentMediaIDs, sourceMedia).map {
+                    ($0.0, $0.1)
+                })
             }
             try await ChatLocalStore.shared.save(
                 sent,
@@ -1637,6 +1982,18 @@ private extension Array {
         }
         return result
     }
+}
+
+/// 写信草稿的一段：文字 / 图片 / 语音三选一，数组顺序即信中顺序。
+struct LetterDraftBlock: Identifiable {
+    let id = UUID()
+    var text: String?
+    var image: PendingChatImage?
+    var voice: PendingVoiceMessage?
+
+    init(text: String) { self.text = text }
+    init(image: PendingChatImage) { self.image = image }
+    init(voice: PendingVoiceMessage) { self.voice = voice }
 }
 
 struct PendingVoiceMessage: Identifiable {
@@ -1844,6 +2201,60 @@ final class ChatVM: ObservableObject {
         return await queue(queued, media: [attachment.id: voice.data])
     }
 
+    /// 邮件式慢信：段落顺序保留，媒体以本地 id 占位，投递时换成 upload id。
+    func sendLetter(_ blocks: [LetterDraftBlock]) async -> Bool {
+        guard let ownerID else { return false }
+        var segments: [ChatLetterSegment] = []
+        var media: [String: Data] = [:]
+        var images: [ChatImageAttachment] = []
+        var firstVoice: ChatVoiceAttachment?
+        var textCount = 0
+        for block in blocks {
+            if let raw = block.text {
+                let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { continue }
+                textCount += text.count
+                segments.append(ChatLetterSegment(type: "text", text: text))
+            } else if let image = block.image {
+                let localID = image.id.uuidString.lowercased()
+                segments.append(ChatLetterSegment(type: "image", id: localID))
+                images.append(ChatImageAttachment(id: localID))
+                media[localID] = image.data
+            } else if let voice = block.voice {
+                let localID = voice.id.uuidString.lowercased()
+                segments.append(ChatLetterSegment(
+                    type: "voice", id: localID, durationMs: voice.durationMs
+                ))
+                if firstVoice == nil {
+                    firstVoice = ChatVoiceAttachment(id: localID, durationMs: voice.durationMs)
+                }
+                media[localID] = voice.data
+            }
+        }
+        guard !segments.isEmpty else {
+            sendError = L10n.string("写点什么再寄出吧")
+            return false
+        }
+        guard textCount <= Self.maximumLength else {
+            sendError = L10n.format("一封慢信最多 %lld 字", Int64(Self.maximumLength))
+            return false
+        }
+        let preview = segments.first(where: \.isText)?.text ?? L10n.string("[慢信]")
+        let queued = ChatMessage(
+            id: UUID().uuidString.lowercased(),
+            senderId: ownerID,
+            recipientId: profile.id,
+            content: preview,
+            createdAt: Date().timeIntervalSince1970 * 1_000,
+            kindRaw: ChatMessageKind.letter.rawValue,
+            images: images,
+            voice: firstVoice,
+            deliveryStateRaw: ChatDeliveryState.sending.rawValue,
+            segments: segments
+        )
+        return await queue(queued, media: media)
+    }
+
     func retry(_ message: ChatMessage) async {
         await deliver(message.id)
     }
@@ -1964,6 +2375,51 @@ final class ChatVM: ObservableObject {
                 )
                 guard let sentVoice = sent.voice else { throw APIError.decoding }
                 localMedia = [sentVoice.id: data]
+            case .letter:
+                let mediaSegments = message.letterSegments.filter { $0.isImage || $0.isVoice }
+                var sourceData: [Data] = []
+                for segment in mediaSegments {
+                    guard let localID = segment.id else { throw APIError.decoding }
+                    sourceData.append(try await ChatLocalStore.shared.mediaData(
+                        ownerID: ownerID, peerID: profile.id, attachmentID: localID
+                    ))
+                }
+                var uploadIDs = message.uploadIDs ?? []
+                if uploadIDs.count != mediaSegments.count {
+                    uploadIDs = []
+                    for (segment, data) in zip(mediaSegments, sourceData) {
+                        uploadIDs.append(try await API.shared.uploadMessageMedia(
+                            to: profile.id,
+                            kind: segment.isVoice ? .voice : .image,
+                            data: data,
+                            durationMs: segment.isVoice ? segment.durationMs : nil,
+                            onProgress: { _ in }
+                        ))
+                    }
+                    message = message.updatingDelivery(.sending, uploadIDs: uploadIDs)
+                    try await ChatLocalStore.shared.save(message, ownerID: ownerID, peerID: profile.id)
+                    append(message)
+                }
+                var uploadIndex = 0
+                let uploadSegments = message.letterSegments.map { segment -> ChatLetterSegment in
+                    guard segment.isImage || segment.isVoice else { return segment }
+                    defer { uploadIndex += 1 }
+                    return ChatLetterSegment(
+                        type: segment.type,
+                        id: uploadIDs[uploadIndex],
+                        durationMs: segment.durationMs
+                    )
+                }
+                sent = try await API.shared.sendLetterMessage(
+                    to: profile.id, segments: uploadSegments, clientID: message.id
+                )
+                let sentMediaIDs = sent.letterSegments.compactMap { segment -> String? in
+                    (segment.isImage || segment.isVoice) ? segment.id : nil
+                }
+                guard sentMediaIDs.count == sourceData.count else { throw APIError.decoding }
+                localMedia = Dictionary(uniqueKeysWithValues: zip(sentMediaIDs, sourceData).map {
+                    ($0.0, $0.1)
+                })
             }
 
             try await ChatLocalStore.shared.save(

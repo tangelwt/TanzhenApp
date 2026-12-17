@@ -999,6 +999,39 @@ actor API {
         ).message
     }
 
+    /// 邮件式慢信：segments 顺序即正文顺序，媒体 id 为已上传的 upload id。
+    func sendLetterMessage(
+        to userId: Int,
+        segments: [ChatLetterSegment],
+        clientID: String
+    ) async throws -> ChatMessage {
+        guard userId > 0 else { throw APIError.server("这个人不在了") }
+        guard !segments.isEmpty, segments.count <= 20 else {
+            throw APIError.server("这封信的内容有点多，请分开寄")
+        }
+        guard UUID(uuidString: clientID) != nil else { throw APIError.server("媒体参数不对，请重新选择") }
+        let bodySegments: [[String: Any]] = segments.map { segment in
+            switch segment.type {
+            case "image":
+                return ["type": "image", "id": segment.id ?? ""]
+            case "voice":
+                return ["type": "voice", "id": segment.id ?? ""]
+            default:
+                return ["type": "text", "text": segment.text ?? ""]
+            }
+        }
+        return try await request(
+            "/api/messages/\(userId)",
+            method: "POST",
+            body: [
+                "type": ChatMessageKind.letter.rawValue,
+                "segments": bodySegments,
+                "clientId": clientID,
+            ],
+            as: SentMessage.self
+        ).message
+    }
+
     func messageMediaData(with userId: Int, attachmentID: String) async throws -> Data {
         guard userId > 0,
               !attachmentID.isEmpty,

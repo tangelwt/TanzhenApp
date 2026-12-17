@@ -501,8 +501,20 @@ actor ChatLocalStore {
     }
 
     private func attachmentIDs(of message: ChatMessage) -> [(id: String, isVoice: Bool)] {
-        message.chatImages.map { ($0.id, false) }
-            + [message.voice].compactMap { voice in voice.map { ($0.id, true) } }
+        var seen = Set<String>()
+        var result: [(id: String, isVoice: Bool)] = []
+        func add(_ id: String, _ isVoice: Bool) {
+            guard seen.insert(id).inserted else { return }
+            result.append((id, isVoice))
+        }
+        for image in message.chatImages { add(image.id, false) }
+        if let voice = message.voice { add(voice.id, true) }
+        for segment in message.letterSegments {
+            guard let id = segment.id else { continue }
+            if segment.isImage { add(id, false) }
+            if segment.isVoice { add(id, true) }
+        }
+        return result
     }
 
     private func removeMedia(
@@ -616,10 +628,19 @@ actor ChatInbox {
                     )
                     try requireCurrentToken(expectedToken)
                 }
-                if let voice = message.voice {
+                if let voice = message.voice, media[voice.id] == nil {
                     media[voice.id] = try await API.shared.messageMediaData(
                         with: messagePeerID,
                         attachmentID: voice.id
+                    )
+                    try requireCurrentToken(expectedToken)
+                }
+                // 慢信段落里的图片/语音全部落盘后才回执，服务器副本随之清除。
+                for segment in message.letterSegments where segment.isImage || segment.isVoice {
+                    guard let attachmentID = segment.id, media[attachmentID] == nil else { continue }
+                    media[attachmentID] = try await API.shared.messageMediaData(
+                        with: messagePeerID,
+                        attachmentID: attachmentID
                     )
                     try requireCurrentToken(expectedToken)
                 }

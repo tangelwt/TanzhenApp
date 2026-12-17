@@ -6,7 +6,7 @@ struct MessagesView: View {
     @Binding var selectedTab: AppTab
     @EnvironmentObject private var session: Session
     @StateObject private var vm = MessagesVM()
-    /// 0 = 收件箱（最近一封是对方寄来的），1 = 已寄出（最近一封是我寄出的）。
+    /// 0 = 收件箱（全部有往来的人，点进去看完整历史），1 = 已寄出（最近一封是我寄出的）。
     @State private var segment = 0
     @State private var showingWritePicker = false
 
@@ -71,8 +71,9 @@ struct MessagesView: View {
     private var visibleConversations: [Conversation] {
         vm.startedConversations.filter { conversation in
             guard !session.locallyBlockedUserIDs.contains(conversation.profile.id) else { return false }
-            guard let last = conversation.lastMessage, let me = session.me?.id else { return segment == 0 }
-            return segment == 1 ? last.senderId == me : last.senderId != me
+            guard segment == 1 else { return true }
+            guard let last = conversation.lastMessage, let me = session.me?.id else { return false }
+            return last.senderId == me
         }
     }
 
