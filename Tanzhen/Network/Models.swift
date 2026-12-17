@@ -159,8 +159,8 @@ enum PostVideoCategory: String, Codable, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .knowledge: "科普"
-        case .daily: "日常"
+        case .knowledge: L10n.string("科普")
+        case .daily: L10n.string("日常")
         }
     }
 }

@@ -244,16 +244,16 @@ struct AssistantPolishSheet: View {
         do {
             let result = try await API.shared.assistantPolish(mode: mode, text: currentText)
             guard result.isEnabled else {
-                notice = "这个功能还没开启，过段时间再来看看"
+                notice = L10n.string("这个功能还没开启，过段时间再来看看")
                 return
             }
             suggestions = result.usableSuggestions
             if suggestions.isEmpty {
-                notice = "这次没想出合适的，换个说法再试试"
+                notice = L10n.string("这次没想出合适的，换个说法再试试")
             }
         } catch APIError.notFound(_) {
             // 服务端还没上这个接口时，和未启用一样优雅提示，不吓用户。
-            notice = "这个功能还没开启，过段时间再来看看"
+            notice = L10n.string("这个功能还没开启，过段时间再来看看")
         } catch {
             notice = error.localizedDescription
         }

@@ -1,86 +1,152 @@
 {
-  "sourceLanguage" : "zh-Hans",
-  "strings" : {
-    "CFBundleDisplayName" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TalkZen"
+  "sourceLanguage": "zh-Hans",
+  "strings": {
+    "CFBundleDisplayName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZen"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "探真"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "探真"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZen"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZen"
           }
         }
       }
     },
-    "CFBundleName" : {
-      "comment" : "Bundle name",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "探真"
+    "CFBundleName": {
+      "comment": "Bundle name",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "探真"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZen"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZen"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZen"
           }
         }
       }
     },
-    "NSCameraUsageDescription" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use the camera to take photos you choose to send and to scan TalkZen QR codes. Camera content is not uploaded without your confirmation."
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the camera to take photos you choose to send and to scan TalkZen QR codes. Camera content is not uploaded without your confirmation."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用于拍摄你主动选择发送的照片，以及扫描探真二维码。未经确认的相机画面不会上传。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用于拍摄你主动选择发送的照片，以及扫描探真二维码。未经确认的相机画面不会上传。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信する写真の撮影と、TalkZenのQRコードの読み取りにカメラを使います。確認なしにアップロードされることはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보내기로 선택한 사진을 촬영하고 TalkZen QR 코드를 스캔하는 데 카메라를 사용합니다. 확인 없이 업로드되지 않습니다."
           }
         }
       }
     },
-    "NSMicrophoneUsageDescription" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use the microphone to record voice messages you choose to send. A recording is uploaded only after you confirm sending it."
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the microphone to record voice messages you choose to send. A recording is uploaded only after you confirm sending it."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用于录制你主动发送的语音消息。录音只会在你确认发送后上传。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用于录制你主动发送的语音消息。录音只会在你确认发送后上传。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信する音声メッセージの録音にマイクを使います。録音は送信を確認した後にのみアップロードされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보내기로 선택한 음성 메시지를 녹음하는 데 마이크를 사용합니다. 녹음은 전송을 확인한 뒤에만 업로드됩니다."
           }
         }
       }
     },
-    "NSPhotoLibraryUsageDescription" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose images to share in Moments or messages, or select a TalkZen QR code to recognize. Images are not uploaded without your confirmation."
+    "NSPhotoLibraryUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose images to share in Moments or messages, or select a TalkZen QR code to recognize. Images are not uploaded without your confirmation."
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用于选择你主动选择的图片，例如分享片刻、发送图片消息或识别探真二维码。图片不会在未经确认时上传。"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用于选择你主动选择的图片，例如分享片刻、发送图片消息或识别探真二维码。图片不会在未经确认时上传。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ひとときに共有する画像やメッセージの画像、TalkZenのQRコード画像を選ぶために使います。確認なしにアップロードされることはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "순간이나 메시지에 공유할 이미지, TalkZen QR 코드 이미지를 선택하는 데 사용합니다. 확인 없이 업로드되지 않습니다."
           }
         }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

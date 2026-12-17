@@ -398,7 +398,7 @@ struct ComposeView: View {
         content: String,
         imageIDs: [String]
     ) async throws {
-        videoStage = "正在压缩视频…"
+        videoStage = L10n.string("正在压缩视频…")
         videoProgress = 0
         let compressedURL = try await PostVideoPreparer.compress(sourceURL: prepared.sourceURL) { value in
             Task { @MainActor in videoProgress = value }
@@ -413,7 +413,7 @@ struct ComposeView: View {
             throw APIError.server(message)
         }
 
-        videoStage = "正在上传视频…"
+        videoStage = L10n.string("正在上传视频…")
         videoProgress = 0
         _ = try await API.shared.createPostWithVideo(
             content: content,
