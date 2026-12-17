@@ -43,12 +43,12 @@ struct PostImagesView: View {
     }
 }
 
-private struct FullScreenImage: Identifiable {
+struct FullScreenImage: Identifiable {
     let id = UUID()
     let image: UIImage
 }
 
-private struct FullScreenPostImage: View {
+struct FullScreenPostImage: View {
     let image: UIImage
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1

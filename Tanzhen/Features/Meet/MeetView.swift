@@ -1323,12 +1323,7 @@ private struct DailyQuestionHistoryView: View {
             SelectableText(text: post.displayQuestion)
 
             if post.bannerImageID != nil {
-                NavigationLink {
-                    destination(for: post)
-                } label: {
-                    DailyQuestionBannerImage(post: post)
-                }
-                .buttonStyle(.plain)
+                DailyQuestionBannerImage(post: post)
             }
 
             HStack(spacing: 24) {
@@ -1433,6 +1428,7 @@ private struct DailyQuestionHistoryView: View {
 private struct DailyQuestionBannerImage: View {
     let post: DailyQuestion
     @State private var image: UIImage?
+    @State private var fullScreen: FullScreenImage?
 
     var body: some View {
         ZStack {
@@ -1452,7 +1448,14 @@ private struct DailyQuestionBannerImage: View {
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
         .contentShape(Rectangle())
+        .onTapGesture {
+            if let image { fullScreen = FullScreenImage(image: image) }
+        }
+        .fullScreenCover(item: $fullScreen) { item in
+            FullScreenPostImage(image: item.image)
+        }
         .accessibilityLabel("每日一问配图")
+        .accessibilityAddTraits(.isButton)
         .task(id: post.id) { await load() }
     }
 
@@ -1484,6 +1487,9 @@ private struct GuestDailyQuestionView: View {
                         .font(Theme.F.caption.weight(.semibold))
                         .foregroundStyle(Theme.C.accentDeep)
                     SelectableText(text: daily.content)
+                    if daily.bannerImageID != nil {
+                        DailyQuestionBannerImage(post: daily)
+                    }
                     Button { onReply(daily.id) } label: {
                         Label("回应", systemImage: "bubble.left").reactionChip(active: false)
                     }
