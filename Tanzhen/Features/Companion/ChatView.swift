@@ -77,14 +77,22 @@ struct ChatView: View {
         _showLetterComposer = State(initialValue: focusComposerOnAppear)
     }
 
-    /// 信封/钢笔入口：写信页作为首屏直接呈现，寄出后才落到历史页。
-    private var directComposerVisible: Bool {
-        focusComposerOnAppear && presentation == .letter && showLetterComposer && !directComposerConsumed
+    /// 写信页只有一个、一种呈现方式：所有入口（慢信历史钢笔、同频信封、
+    /// 慢信钢笔选人）都把同一写信页内嵌呈现，不再一处内嵌一处 push，
+    /// 避免相册/相机等呈现逻辑因宿主不同而失效。
+    private var composerVisible: Bool {
+        presentation == .letter && showLetterComposer
+    }
+
+    /// 信封/钢笔直达入口且尚未寄出：写信页返回直接退出到上一级列表；
+    /// 从历史页进来则返回历史页。寄出后落到历史页看已寄出的信。
+    private var isDirectComposerEntry: Bool {
+        focusComposerOnAppear && !directComposerConsumed
     }
 
     var body: some View {
         Group {
-            if directComposerVisible {
+            if composerVisible {
                 letterComposerSheet
             } else {
                 ZStack {
@@ -100,10 +108,10 @@ struct ChatView: View {
                 }
             }
         }
-        .navigationTitle(directComposerVisible ? "写一封信" : "")
+        .navigationTitle(composerVisible ? "写一封信" : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-          if !directComposerVisible {
+          if !composerVisible {
             ToolbarItem(placement: .principal) {
                 Button {
                     showBoundaryMessagePicker = true
@@ -166,7 +174,7 @@ struct ChatView: View {
         }
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if directComposerVisible {
+            if composerVisible {
                 EmptyView()
             } else if presentation == .letter {
                 letterWriteBar
@@ -174,16 +182,13 @@ struct ChatView: View {
                 composer
             }
         }
-        .navigationDestination(isPresented: Binding(
-            get: { showLetterComposer && (!focusComposerOnAppear || directComposerConsumed) },
-            set: { showLetterComposer = $0 }
-        )) {
-            letterComposerSheet
-        }
-        .fullScreenCover(isPresented: Binding(
-            get: { showCamera && !showLetterComposer },
-            set: { showCamera = $0 }
-        )) {
+        .photosPicker(
+            isPresented: $showPhotoLibrary,
+            selection: $selectedPhotoItems,
+            maxSelectionCount: max(1, remainingImageSlots),
+            matching: .images
+        )
+        .fullScreenCover(isPresented: $showCamera) {
             ChatCameraPicker { image in
                 showCamera = false
                 Task { await appendCameraImage(image) }
@@ -192,10 +197,7 @@ struct ChatView: View {
             }
             .ignoresSafeArea()
         }
-        .sheet(isPresented: Binding(
-            get: { showVoiceRecorder && !showLetterComposer },
-            set: { showVoiceRecorder = $0 }
-        )) {
+        .sheet(isPresented: $showVoiceRecorder) {
             VoiceRecorderSheet { data, durationMs in
                 let voice = PendingVoiceMessage(data: data, durationMs: durationMs)
                 if presentation == .letter {
@@ -209,10 +211,7 @@ struct ChatView: View {
         .sheet(isPresented: $showConnectionGuide) {
             ChatConnectionGuideSheet(me: session.me, peer: profile)
         }
-        .sheet(isPresented: Binding(
-            get: { showAssistant && !showLetterComposer },
-            set: { showAssistant = $0 }
-        )) {
+        .sheet(isPresented: $showAssistant) {
             // AI 建议只填入输入框，绝不自动发送；发不发由用户决定。
             AssistantPolishSheet(initialDraft: presentation == .letter ? letterDraftText : draft) { suggestion in
                 if presentation == .letter {
@@ -1208,7 +1207,10 @@ struct ChatView: View {
                         letterBlockEditor($block)
                     }
 
-                    Spacer(minLength: 220)
+                    Color.clear
+                        .frame(minHeight: 220)
+                        .contentShape(Rectangle())
+                        .onTapGesture { focusLetterEditor() }
 
                     Text(session.me?.displayName ?? "")
                         .font(.system(.body, design: .serif))
@@ -1234,10 +1236,13 @@ struct ChatView: View {
                 .overlay(alignment: .topTrailing) {
                     letterStamp.padding(.top, 13).padding(.trailing, 17)
                 }
-                .contentShape(Rectangle())
-                // 整幅信纸可点：同时手势不抢编辑器自身的光标定位，
-                // 点空白处（包括扩大的下半幅）也聚焦到最后一个文字段。
-                .simultaneousGesture(TapGesture().onEnded { focusLetterEditor() })
+                // 点信纸空白处聚焦最后一个文字段；点文字本身由编辑器原生
+                // 定位光标，绝不能用整幅手势抢焦点（会把光标拽走）。
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { focusLetterEditor() }
+                }
                 .padding(.horizontal, Theme.S.screenH)
                 .padding(.vertical, Theme.S.md)
             }
@@ -1246,6 +1251,27 @@ struct ChatView: View {
         .navigationTitle("写一封信")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    letterBlockFocused = nil
+                    if isDirectComposerEntry {
+                        dismiss()
+                    } else {
+                        showLetterComposer = false
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.C.accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("返回")
+            }
+        }
         .onAppear {
             letterComposerActivated = false
             letterBlockFocused = nil
@@ -1337,27 +1363,6 @@ struct ChatView: View {
             .background(Theme.C.bg)
             .overlay(alignment: .top) { PostRule() }
         }
-        .sheet(isPresented: $showAssistant) {
-            AssistantPolishSheet(initialDraft: letterDraftText) { suggestion in
-                applyAssistantSuggestion(suggestion)
-            }
-        }
-        .sheet(isPresented: $showVoiceRecorder) {
-            VoiceRecorderSheet { data, durationMs in
-                insertLetterBlock(LetterDraftBlock(
-                    voice: PendingVoiceMessage(data: data, durationMs: durationMs)
-                ))
-            }
-        }
-        .fullScreenCover(isPresented: $showCamera) {
-            ChatCameraPicker { image in
-                showCamera = false
-                Task { await appendCameraImage(image) }
-            } onCancel: {
-                showCamera = false
-            }
-            .ignoresSafeArea()
-        }
     }
 
     /// 点信纸任意处聚焦：落在最后一个文字段；已聚焦时先失焦再聚焦，
@@ -1376,27 +1381,25 @@ struct ChatView: View {
     @ViewBuilder
     private func letterBlockEditor(_ block: Binding<LetterDraftBlock>) -> some View {
         if block.wrappedValue.text != nil {
-            TextField(
-                "慢慢写，不用急着说完…",
+            LetterTextEditor(
                 text: Binding(
                     get: { block.wrappedValue.text ?? "" },
                     set: { block.wrappedValue.text = $0 }
                 ),
-                axis: .vertical
+                placeholder: L10n.string("慢慢写，不用急着说完…"),
+                isFocused: letterBlockFocused == block.wrappedValue.id,
+                onFocus: {
+                    focusedLetterBlockID = block.wrappedValue.id
+                    if letterBlockFocused != block.wrappedValue.id {
+                        letterBlockFocused = block.wrappedValue.id
+                    }
+                }
             )
-            .font(.system(size: 16.5, design: .serif))
-            .foregroundStyle(Color(hex: 0x453B32))
-            .lineLimit(1...12)
             .frame(
                 maxWidth: .infinity,
                 minHeight: letterBlocks.count == 1 ? 300 : nil,
                 alignment: .topLeading
             )
-            .contentShape(Rectangle())
-            .focused($letterBlockFocused, equals: block.wrappedValue.id)
-            .onChange(of: letterBlockFocused) { _, focused in
-                if focused == block.wrappedValue.id { focusedLetterBlockID = focused }
-            }
         } else if let image = block.wrappedValue.image {
             ZStack(alignment: .topTrailing) {
                 Image(uiImage: image.image)
@@ -1466,21 +1469,37 @@ struct ChatView: View {
             && letterVoiceCount <= 4
     }
 
-    /// 在当前段落之后插入媒体，并补一个空文字段继续写。
+    /// 在当前段落之后插入媒体，并补一个空文字段继续写；焦点落到新空段。
     private func insertLetterBlock(_ block: LetterDraftBlock) {
+        let continuation = LetterDraftBlock(text: "")
         if let focusedLetterBlockID,
            let index = letterBlocks.firstIndex(where: { $0.id == focusedLetterBlockID }) {
             letterBlocks.insert(block, at: index + 1)
-            letterBlocks.insert(LetterDraftBlock(text: ""), at: index + 2)
+            letterBlocks.insert(continuation, at: index + 2)
         } else {
             letterBlocks.append(block)
-            letterBlocks.append(LetterDraftBlock(text: ""))
+            letterBlocks.append(continuation)
         }
+        focusedLetterBlockID = continuation.id
+        letterComposerActivated = true
+        DispatchQueue.main.async { letterBlockFocused = continuation.id }
     }
 
     private func removeLetterBlock(_ id: UUID) {
-        letterBlocks.removeAll { $0.id == id }
+        guard let index = letterBlocks.firstIndex(where: { $0.id == id }) else { return }
+        let wasEditing = letterBlockFocused != nil
+        letterBlocks.remove(at: index)
         if letterBlocks.isEmpty { letterBlocks = [LetterDraftBlock(text: "")] }
+        // 焦点恢复到删除位置相邻的文字段（优先前一段），并清理失效引用，
+        // 保证删图后每一段文字都能正常点选编辑。
+        let neighbor = letterBlocks[..<min(index, letterBlocks.count)].last(where: { $0.text != nil })
+            ?? letterBlocks.first(where: { $0.text != nil })
+        focusedLetterBlockID = neighbor?.id
+        if wasEditing, let neighbor {
+            DispatchQueue.main.async { letterBlockFocused = neighbor.id }
+        } else if letterBlockFocused == id {
+            letterBlockFocused = nil
+        }
     }
 
     private func applyAssistantSuggestion(_ suggestion: String) {
@@ -1833,12 +1852,6 @@ struct ChatView: View {
                 composerIcon("plus")
             }
         }
-        .photosPicker(
-            isPresented: $showPhotoLibrary,
-            selection: $selectedPhotoItems,
-            maxSelectionCount: max(1, remainingImageSlots),
-            matching: .images
-        )
         .disabled(vm.isSending || preparingImages || remainingImageSlots == 0
             || (presentation == .bubble && pendingVoice != nil))
         .accessibilityLabel(presentation == .letter ? "插入图片" : "添加图片")
@@ -2616,6 +2629,94 @@ private extension Array {
             result.append(try await transform(element))
         }
         return result
+    }
+}
+
+/// 慢信文字段编辑器（UITextView 封装）。
+/// 不用 SwiftUI TextField(axis:.vertical)：它在换行/高度变化时会把光标
+/// 重置到最前面且点选定位不可靠。UITextView 原生管理光标与选区，
+/// 回车换行、点任意位置、长按选字都按系统行为走。
+private struct LetterTextEditor: UIViewRepresentable {
+    @Binding var text: String
+    var placeholder: String
+    var isFocused: Bool
+    var onFocus: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.delegate = context.coordinator
+        view.backgroundColor = .clear
+        view.isScrollEnabled = false
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.font = Self.serifFont
+        view.textColor = UIColor(red: 0x45 / 255, green: 0x3B / 255, blue: 0x32 / 255, alpha: 1)
+        view.tintColor = UIColor(red: 0xBF / 255, green: 0x60 / 255, blue: 0x3D / 255, alpha: 1)
+        view.text = text
+        let label = UILabel()
+        label.text = placeholder
+        label.font = Self.serifFont
+        label.textColor = UIColor(red: 0x73 / 255, green: 0x6B / 255, blue: 0x62 / 255, alpha: 0.65)
+        label.isHidden = !text.isEmpty
+        label.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: view.topAnchor),
+            label.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor),
+        ])
+        context.coordinator.placeholderLabel = label
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.parent = self
+        if view.text != text {
+            // 外部改文（如 AI 润色填入）时保留光标位置，不跳到最前面。
+            let selection = view.selectedRange
+            view.text = text
+            let location = min(selection.location, (text as NSString).length)
+            view.selectedRange = NSRange(location: location, length: 0)
+        }
+        context.coordinator.placeholderLabel?.text = placeholder
+        context.coordinator.placeholderLabel?.isHidden = !text.isEmpty
+        if isFocused, !view.isFirstResponder {
+            DispatchQueue.main.async { view.becomeFirstResponder() }
+        } else if !isFocused, view.isFirstResponder {
+            view.resignFirstResponder()
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? UIScreen.main.bounds.width
+        let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: max(fitted.height, Self.serifFont.lineHeight))
+    }
+
+    private static var serifFont: UIFont {
+        let descriptor = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body)
+            .withDesign(.serif) ?? UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body)
+        return UIFont(descriptor: descriptor, size: 16.5)
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: LetterTextEditor
+        weak var placeholderLabel: UILabel?
+
+        init(_ parent: LetterTextEditor) { self.parent = parent }
+
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            parent.onFocus()
+        }
+
+        func textViewDidChange(_ textView: UITextView) {
+            placeholderLabel?.isHidden = !(textView.text ?? "").isEmpty
+            if parent.text != textView.text {
+                parent.text = textView.text
+            }
+        }
     }
 }
 
