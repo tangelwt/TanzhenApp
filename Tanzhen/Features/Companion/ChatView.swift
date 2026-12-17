@@ -482,7 +482,7 @@ struct ChatView: View {
                     .stroke(Theme.C.borderSoft, lineWidth: 1)
             )
             .overlay(alignment: .topTrailing) {
-                letterStamp.padding(.top, 14).padding(.trailing, 16)
+                letterStamp.padding(.top, 13).padding(.trailing, 17)
             }
             .contextMenu {
                 // 阅后即焚信禁用复制、转发与举报（举报会留正文证据）。
@@ -510,24 +510,51 @@ struct ChatView: View {
     }
 
 
-    /// 信纸右上角小邮票：水彩小图 + 齿孔边，纯装饰不挡正文。
+    /// 信纸右上角小邮票：第二版设计稿 meadow 原件 + 左侧邮戳波浪线。
+    /// 规格对照 v2 Correspondence：内图 40×49、虚线边 #C8BFA8、整体旋转 6°。
     private var letterStamp: some View {
-        Image("WatercolorEmptyLetters")
+        Image("LetterStampMeadow")
             .resizable()
             .scaledToFill()
-            .frame(width: 46, height: 34)
-            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+            .frame(width: 40, height: 49)
+            .clipped()
             .padding(4)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background(Color(hex: 0xFDFBF6))
+            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Theme.C.border, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .strokeBorder(
+                        Color(hex: 0xC8BFA8),
+                        style: StrokeStyle(lineWidth: 2, dash: [4, 3])
+                    )
             )
-            .rotationEffect(.degrees(3))
-            .shadow(color: Theme.C.shadow, radius: 2, y: 1)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+            .overlay(alignment: .topLeading) {
+                Path { path in
+                    for y in [4.0, 10.0, 16.0] {
+                        path.move(to: CGPoint(x: 0, y: y))
+                        path.addQuadCurve(
+                            to: CGPoint(x: 20, y: y),
+                            control: CGPoint(x: 10, y: y - 6)
+                        )
+                        path.addQuadCurve(
+                            to: CGPoint(x: 40, y: y),
+                            control: CGPoint(x: 30, y: y + 6)
+                        )
+                        path.addQuadCurve(
+                            to: CGPoint(x: 60, y: y),
+                            control: CGPoint(x: 50, y: y - 6)
+                        )
+                    }
+                }
+                .stroke(Color(hex: 0x948972), lineWidth: 1)
+                .opacity(0.65)
+                .frame(width: 60, height: 25, alignment: .topLeading)
+                .offset(x: -40, y: 16)
+            }
+        .frame(width: 48, height: 57, alignment: .topTrailing)
+        .rotationEffect(.degrees(6))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     /// 小火焰 +「阅后即焚」，温柔标记，不吓人。
@@ -780,7 +807,7 @@ struct ChatView: View {
                 .stroke(Theme.C.borderSoft, lineWidth: 1)
         )
         .overlay(alignment: .topTrailing) {
-            letterStamp.padding(.top, 14).padding(.trailing, 16)
+            letterStamp.padding(.top, 13).padding(.trailing, 17)
         }
         // 焚烧动画（约 1.8 秒）：信纸边缘先燃起暖光，底部火光上涌，
         // 正文渐渐模糊淡去，光点/灰烬飘散，最后只剩一句话。
@@ -1182,7 +1209,7 @@ struct ChatView: View {
                         .stroke(Theme.C.borderSoft, lineWidth: 1)
                 )
                 .overlay(alignment: .topTrailing) {
-                    letterStamp.padding(.top, 14).padding(.trailing, 16)
+                    letterStamp.padding(.top, 13).padding(.trailing, 17)
                 }
                 .contentShape(Rectangle())
                 .onTapGesture {
