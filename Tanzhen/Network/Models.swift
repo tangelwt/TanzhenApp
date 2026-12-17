@@ -108,6 +108,8 @@ struct Post: Identifiable, Codable, Equatable {
     let matchReasons: [String]?
     /// 图片不含公开 URL；App 会带登录凭证按记录权限读取。
     let images: [PostImage]?
+    /// 片刻附带的一段短视频（可选）。同样不含公开 URL，播放和封面都带登录凭证读取。
+    let video: PostVideo?
     /// 遇见和记录卡片最多附带 3 条最新评论；详情页再返回完整评论。
     let comments: [Response]?
     var guestVisible: Bool? = nil
@@ -127,6 +129,7 @@ struct Post: Identifiable, Codable, Equatable {
         case messageCount = "message_count"
         case matchReasons
         case images
+        case video
         case comments
         case guestVisible = "guest_visible"
     }
@@ -145,6 +148,47 @@ struct Post: Identifiable, Codable, Equatable {
 
 struct PostImage: Identifiable, Codable, Equatable {
     let id: Int
+}
+
+/// 视频分类：官方科普与用户日常。服务端字段 videoCategory / category 同值。
+enum PostVideoCategory: String, Codable, CaseIterable, Identifiable {
+    case knowledge
+    case daily
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .knowledge: "科普"
+        case .daily: "日常"
+        }
+    }
+}
+
+/// 片刻视频的元信息。播放地址不下发，App 按 postId + video.id 带凭证请求：
+/// GET /api/posts/{postId}/video/{videoId}（流式，服务端需支持 Range），
+/// 封面 GET /api/posts/{postId}/video/{videoId}/poster。
+/// 刻意没有播放数 / 点赞数字段。
+struct PostVideo: Identifiable, Codable, Equatable {
+    let id: Int
+    let categoryRaw: String?
+    let durationMs: Int?
+    let width: Int?
+    let height: Int?
+    let hasPoster: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case categoryRaw = "category"
+        case durationMs = "duration_ms"
+        case width
+        case height
+        case hasPoster = "has_poster"
+    }
+
+    var category: PostVideoCategory {
+        PostVideoCategory(rawValue: categoryRaw ?? "") ?? .daily
+    }
 }
 
 /// 游客片刻不解码探真 ID、站内用户 ID 或互动关系。

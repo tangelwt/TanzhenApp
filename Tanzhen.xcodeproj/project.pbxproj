@@ -43,6 +43,9 @@
 		F82777DD31C3990928C90438 /* TanzhenApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91160C843F9433B460C3C448 /* TanzhenApp.swift */; };
 		FC7283EA68B9D772A8B824EA /* PublicProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16A2B603EC28E4A24AA1BA20 /* PublicProfileView.swift */; };
 		FF6EF6D2E3CE847080DB117F /* MyCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5D84E412E12E0207F5D16BE /* MyCodeView.swift */; };
+		B1DE00012E4A5C6D7E8F9001 /* PostVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F9002 /* PostVideo.swift */; };
+		B1DE00012E4A5C6D7E8F9003 /* AssistantPolishSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F9004 /* AssistantPolishSheet.swift */; };
+		B1DE00012E4A5C6D7E8F9005 /* VideoAssistantTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F9006 /* VideoAssistantTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -95,6 +98,9 @@
 		DCBCCD290D32B6B64352D89F /* ComposeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeView.swift; sourceTree = "<group>"; };
 		E51BE6078585CAE7BFD08AF7 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		EBA435E0920DF5447A2CC710 /* TanzhenLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TanzhenLinkTests.swift; sourceTree = "<group>"; };
+		B1DE00012E4A5C6D7E8F9002 /* PostVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostVideo.swift; sourceTree = "<group>"; };
+		B1DE00012E4A5C6D7E8F9004 /* AssistantPolishSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantPolishSheet.swift; sourceTree = "<group>"; };
+		B1DE00012E4A5C6D7E8F9006 /* VideoAssistantTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoAssistantTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -113,6 +119,7 @@
 			isa = PBXGroup;
 			children = (
 				38D2B3563567C8189E263DD0 /* ChatMediaTests.swift */,
+				B1DE00012E4A5C6D7E8F9006 /* VideoAssistantTests.swift */,
 				EBA435E0920DF5447A2CC710 /* TanzhenLinkTests.swift */,
 			);
 			path = TanzhenTests;
@@ -140,6 +147,7 @@
 			isa = PBXGroup;
 			children = (
 				C11170370775729EECBA8967 /* AddCompanionView.swift */,
+				B1DE00012E4A5C6D7E8F9004 /* AssistantPolishSheet.swift */,
 				2B7EB46D8A22DA4011548424 /* ChatMediaSupport.swift */,
 				E51BE6078585CAE7BFD08AF7 /* ChatView.swift */,
 				CA866A1D30258054E21A6F80 /* CompanionView.swift */,
@@ -173,6 +181,7 @@
 			isa = PBXGroup;
 			children = (
 				DCBCCD290D32B6B64352D89F /* ComposeView.swift */,
+				B1DE00012E4A5C6D7E8F9002 /* PostVideo.swift */,
 				0DE22400095DF69C69835E5C /* PostDetailView.swift */,
 				98A9CF1143253E14453AA13A /* RecordsView.swift */,
 				AA0E1BD4F6BE27EEA103F5E5 /* TodayView.swift */,
@@ -363,6 +372,8 @@
 				77378F7D155F05AD90695DAD /* ChatView.swift in Sources */,
 				04C1CB4090382A5D09C4CD62 /* CompanionView.swift in Sources */,
 				3CB70851D62FDAF2B31F6447 /* ComposeView.swift in Sources */,
+				B1DE00012E4A5C6D7E8F9003 /* AssistantPolishSheet.swift in Sources */,
+				B1DE00012E4A5C6D7E8F9001 /* PostVideo.swift in Sources */,
 				0F4AF3820F864241B10110CC /* DocView.swift in Sources */,
 				8989A08C6158C7B1431458DE /* MeetView.swift in Sources */,
 				E4EA14CC75C0BC56E329AC67 /* MessagesView.swift in Sources */,
@@ -390,6 +401,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BC300FC2956AD1DAED6761F3 /* ChatMediaTests.swift in Sources */,
+				B1DE00012E4A5C6D7E8F9005 /* VideoAssistantTests.swift in Sources */,
 				188F9584D447B9E4158D0618 /* TanzhenLinkTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

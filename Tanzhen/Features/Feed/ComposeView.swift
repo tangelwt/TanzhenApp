@@ -16,6 +16,13 @@ struct ComposeView: View {
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var selectedImages: [PreparedPostImage] = []
     @State private var preparingImages = false
+    @State private var selectedVideoItem: PhotosPickerItem?
+    @State private var preparedVideo: PreparedPostVideo?
+    @State private var videoCategory: PostVideoCategory = .daily
+    @State private var preparingVideo = false
+    /// 发布时的视频阶段（压缩/上传）与进度 0...1。
+    @State private var videoStage: String?
+    @State private var videoProgress: Double = 0
     @FocusState private var focused: Bool
 
     private let tags = ["情绪", "成长", "心情", "生活"]
@@ -43,6 +50,9 @@ struct ComposeView: View {
         }
         .onChange(of: selectedPhotoItems) { _, items in
             Task { await prepareImages(from: items) }
+        }
+        .onChange(of: selectedVideoItem) { _, item in
+            Task { await prepareVideo(from: item) }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -145,6 +155,8 @@ struct ComposeView: View {
                         }
                     }
 
+                    videoSection
+
                     VStack(alignment: .leading, spacing: Theme.S.sm) {
                         Text("把这一刻放在哪里？")
                             .font(Theme.F.caption)
@@ -202,6 +214,129 @@ struct ComposeView: View {
         }
     }
 
+    private var videoSection: some View {
+        VStack(alignment: .leading, spacing: Theme.S.sm) {
+            PhotosPicker(selection: $selectedVideoItem, matching: .videos) {
+                Label(
+                    L10n.string(preparedVideo == nil ? "添加视频（60 秒 / 50MB 以内）" : "换一段视频"),
+                    systemImage: "video"
+                )
+                .font(Theme.F.caption)
+                .foregroundStyle(Theme.C.accent)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .background(Theme.C.surfaceMuted)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+            }
+            .disabled(busy || preparingVideo)
+
+            if preparingVideo {
+                HStack(spacing: Theme.S.xs) {
+                    ProgressView()
+                    Text("正在准备视频…")
+                }
+                .font(Theme.F.tiny)
+                .foregroundStyle(Theme.C.textMuted)
+            }
+
+            if let preparedVideo {
+                HStack(alignment: .top, spacing: Theme.S.md) {
+                    ZStack {
+                        Theme.C.surfaceMuted
+                        if let poster = preparedVideo.poster {
+                            Image(uiImage: poster)
+                                .resizable()
+                                .scaledToFill()
+                        }
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: 28))
+                            .foregroundStyle(.white.opacity(0.92), Color.black.opacity(0.25))
+                    }
+                    .frame(width: 96, height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: Theme.S.sm) {
+                        Text("时长 \(PostVideoLimits.durationText(seconds: preparedVideo.durationSeconds))")
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.textSoft)
+
+                        FlowRow(spacing: Theme.S.sm) {
+                            ForEach(PostVideoCategory.allCases) { category in
+                                Button {
+                                    videoCategory = category
+                                } label: {
+                                    Text(L10n.string(category.label))
+                                        .font(Theme.F.caption)
+                                        .foregroundStyle(videoCategory == category ? Theme.C.accent : Theme.C.textMuted)
+                                        .padding(.vertical, 6)
+                                        .padding(.horizontal, 12)
+                                        .background(videoCategory == category ? Theme.C.accentSoft : Theme.C.surfaceMuted)
+                                        .clipShape(Capsule())
+                                        .overlay(
+                                            Capsule().stroke(
+                                                videoCategory == category ? Theme.C.accentMuted : Theme.C.border,
+                                                lineWidth: 1
+                                            )
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(busy)
+                                .accessibilityLabel("视频分类：\(L10n.string(category.label))")
+                            }
+                        }
+
+                        Button("移除视频") { removeVideo() }
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.danger)
+                            .buttonStyle(.plain)
+                            .disabled(busy)
+                    }
+                    Spacer()
+                }
+            }
+
+            if let videoStage {
+                VStack(alignment: .leading, spacing: Theme.S.xs) {
+                    ProgressView(value: videoProgress)
+                        .tint(Theme.C.accent)
+                    Text("\(L10n.string(videoStage)) \(Int((videoProgress * 100).rounded()))%")
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                }
+            }
+        }
+    }
+
+    private func prepareVideo(from item: PhotosPickerItem?) async {
+        guard let item else { return }
+        preparingVideo = true
+        error = nil
+        defer { preparingVideo = false }
+        do {
+            guard let picked = try await item.loadTransferable(type: PickedVideoFile.self) else {
+                error = L10n.string("这段视频读不出来，请换一段")
+                return
+            }
+            let prepared = try await PostVideoPreparer.prepare(url: picked.url)
+            if let old = preparedVideo {
+                try? FileManager.default.removeItem(at: old.sourceURL)
+            }
+            preparedVideo = prepared
+        } catch {
+            // 校验失败（超时长/超大小）把原因直接告诉用户，旧视频保持不变。
+            self.error = error.localizedDescription
+        }
+        selectedVideoItem = nil
+    }
+
+    private func removeVideo() {
+        if let preparedVideo {
+            try? FileManager.default.removeItem(at: preparedVideo.sourceURL)
+        }
+        preparedVideo = nil
+        selectedVideoItem = nil
+    }
+
     private var visibilityHint: String {
         switch visibility {
         case .private: L10n.string("只留在你的记录里，其他人不会看到。")
@@ -220,29 +355,84 @@ struct ComposeView: View {
 
     private var canSubmit: Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !preparingImages && (!t.isEmpty || !selectedImages.isEmpty) && t.count <= 500
+        return !preparingImages && !preparingVideo
+            && (!t.isEmpty || !selectedImages.isEmpty || preparedVideo != nil)
+            && t.count <= 500
     }
 
     private func submit() async {
         busy = true; error = nil
-        defer { busy = false }
+        defer {
+            busy = false
+            videoStage = nil
+            videoProgress = 0
+        }
         do {
             var imageIDs: [String] = []
             for image in selectedImages {
                 imageIDs.append(try await API.shared.uploadPostImage(image.data))
             }
-            _ = try await API.shared.createPost(
-                content: text.trimmingCharacters(in: .whitespacesAndNewlines),
-                mood: mood,
-                visibility: visibility,
-                imageIDs: imageIDs,
-                guestVisible: guestVisible
-            )
+            let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let preparedVideo {
+                try await submitWithVideo(preparedVideo, content: content, imageIDs: imageIDs)
+            } else {
+                _ = try await API.shared.createPost(
+                    content: content,
+                    mood: mood,
+                    visibility: visibility,
+                    imageIDs: imageIDs,
+                    guestVisible: guestVisible
+                )
+            }
             onPosted()
             dismiss()
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// 压缩（中等质量）→ 复核大小 → multipart 上传到 POST /api/posts，全程有进度。
+    /// 失败时保留已选视频和文字，用户可以直接重试。
+    private func submitWithVideo(
+        _ prepared: PreparedPostVideo,
+        content: String,
+        imageIDs: [String]
+    ) async throws {
+        videoStage = "正在压缩视频…"
+        videoProgress = 0
+        let compressedURL = try await PostVideoPreparer.compress(sourceURL: prepared.sourceURL) { value in
+            Task { @MainActor in videoProgress = value }
+        }
+        defer { try? FileManager.default.removeItem(at: compressedURL) }
+
+        let probe = try await PostVideoPreparer.probe(url: compressedURL)
+        if let message = PostVideoLimits.validationMessage(
+            durationSeconds: probe.durationSeconds,
+            fileSize: probe.fileSize
+        ) {
+            throw APIError.server(message)
+        }
+
+        videoStage = "正在上传视频…"
+        videoProgress = 0
+        _ = try await API.shared.createPostWithVideo(
+            content: content,
+            mood: mood,
+            visibility: visibility,
+            imageIDs: imageIDs,
+            guestVisible: guestVisible,
+            video: PostVideoUpload(
+                fileURL: compressedURL,
+                posterData: prepared.posterJPEG,
+                category: videoCategory,
+                durationMs: Int((probe.durationSeconds * 1_000).rounded()),
+                width: probe.width ?? prepared.width,
+                height: probe.height ?? prepared.height
+            )
+        ) { value in
+            Task { @MainActor in videoProgress = value }
+        }
+        try? FileManager.default.removeItem(at: prepared.sourceURL)
     }
 
     private func prepareImages(from items: [PhotosPickerItem]) async {

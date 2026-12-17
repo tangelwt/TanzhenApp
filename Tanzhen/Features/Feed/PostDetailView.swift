@@ -155,6 +155,11 @@ struct PostDetailView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
+                    if let video = d.post.video {
+                        PostVideoView(postID: d.post.id, video: video)
+                            .padding(.top, Theme.S.md)
+                    }
+
                     if !d.post.postImages.isEmpty {
                         PostImagesView(postID: d.post.id, images: d.post.postImages)
                             .padding(.top, 13)

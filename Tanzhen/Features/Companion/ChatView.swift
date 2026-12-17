@@ -23,6 +23,7 @@ struct ChatView: View {
     @State private var showVoiceRecorder = false
     @State private var showEndConfirm = false
     @State private var showBlockConfirm = false
+    @State private var showAssistant = false
     @State private var showConnectionGuide = false
     @State private var showBoundaryMessagePicker = false
     @State private var showBoundaryMessageComposer = false
@@ -135,6 +136,16 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showConnectionGuide) {
             ChatConnectionGuideSheet(me: session.me, peer: profile)
+        }
+        .sheet(isPresented: $showAssistant) {
+            // AI 建议只填入输入框，绝不自动发送；发不发由用户决定。
+            AssistantPolishSheet(initialDraft: draft) { suggestion in
+                draft = suggestion
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    composerFocused = true
+                }
+            }
         }
         .sheet(isPresented: $showBoundaryMessageComposer) {
             ChatBoundaryMessageSheet(onSend: selectGentleStatus)
@@ -573,6 +584,16 @@ struct ChatView: View {
                             .stroke(Theme.C.border, lineWidth: 1)
                     )
                     .disabled(!pendingImages.isEmpty || pendingVoice != nil)
+
+                Button {
+                    composerFocused = false
+                    showAssistant = true
+                } label: {
+                    composerIcon("sparkles")
+                }
+                .buttonStyle(.plain)
+                .disabled(vm.isSending || !pendingImages.isEmpty || pendingVoice != nil)
+                .accessibilityLabel("帮我想想（AI 助手）")
 
                 Button {
                     voicePlayer.stop()

@@ -6,6 +6,48 @@ enum ChatMediaUploadKind: String {
     case voice
 }
 
+/// 慢信「帮我想想」的两种模式。只出现在慢信对话内，不进遇见广场。
+enum AssistantPolishMode: String {
+    /// 润色用户已经写好的草稿。
+    case polish
+    /// 根据用户主动填写的上下文，想一句开口的话。
+    case opener
+}
+
+/// POST /api/assistant/polish 的响应。
+/// 服务端未启用（没配 DeepSeek）时返回 { "enabled": false }，前端优雅提示，不报错。
+struct AssistantPolishResult: Decodable, Equatable {
+    let enabled: Bool?
+    let suggestions: [String]?
+
+    var isEnabled: Bool { enabled ?? true }
+    /// 只展示前 3 条，空建议不算数。
+    var usableSuggestions: [String] {
+        var seen = Set<String>()
+        return (suggestions ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+            .prefix(3)
+            .map { $0 }
+    }
+}
+
+/// 待上传的片刻视频（已压缩为 MP4）。
+struct PostVideoUpload {
+    let fileURL: URL
+    let posterData: Data?
+    let category: PostVideoCategory
+    let durationMs: Int
+    let width: Int?
+    let height: Int?
+}
+
+/// 带登录凭证的媒体地址，供 AVPlayer 使用（视频不走公开 URL）。
+struct AuthorizedMedia {
+    let url: URL
+    let authorization: String?
+}
+
 enum APIError: LocalizedError {
     case server(String)
     case notFound(String)
@@ -136,9 +178,10 @@ actor API {
         method: String = "GET",
         body: [String: Any]? = nil,
         authorized: Bool = true,
+        timeout: TimeInterval = 10,
         as type: T.Type
     ) async throws -> T {
-        let data = try await raw(path, method: method, body: body, authorized: authorized)
+        let data = try await raw(path, method: method, body: body, authorized: authorized, timeout: timeout)
         if T.self == Empty.self { return Empty() as! T }
         do {
             return try decoder.decode(T.self, from: data)
@@ -152,14 +195,15 @@ actor API {
         _ path: String,
         method: String = "GET",
         body: [String: Any]? = nil,
-        authorized: Bool = true
+        authorized: Bool = true,
+        timeout: TimeInterval = 10
     ) async throws -> Data {
         guard let url = Self.requestURL(path, base: base) else {
             throw APIError.network
         }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 10
+        req.timeoutInterval = timeout
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         if let body {
@@ -491,6 +535,178 @@ actor API {
         try await raw("/api/posts/\(postID)/images/\(imageID)")
     }
 
+    /// 带视频发布片刻：POST /api/posts，multipart/form-data。
+    ///
+    /// 文本字段：content、visibility（public/companions/private）、mood（可选）、
+    /// guestVisible（"true"，仅公开且允许访客时带）、imageIds（可选，JSON 数组字符串，
+    /// 先走 /api/post-images 拿到的图片 id）、videoCategory（knowledge/daily）、
+    /// videoDurationMs、videoWidth / videoHeight（可选）。
+    /// 文件字段：video（video/mp4，必填）、poster（image/jpeg，可选封面）。
+    /// 响应与普通发布一致：{ "post": { ..., "video": { "id", "category",
+    /// "duration_ms", "width", "height", "has_poster" } } }。
+    /// 服务端仍须复核 60 秒 / 50MB，前端校验只是提前提示。
+    func createPostWithVideo(
+        content: String,
+        mood: String?,
+        visibility: Visibility,
+        imageIDs: [String] = [],
+        guestVisible: Bool = false,
+        video: PostVideoUpload,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> Post {
+        guard let url = Self.requestURL("/api/posts", base: base) else {
+            throw APIError.network
+        }
+
+        var fields: [(String, String)] = [
+            ("content", content),
+            ("visibility", visibility.rawValue),
+            ("videoCategory", video.category.rawValue),
+            ("videoDurationMs", String(video.durationMs)),
+        ]
+        if let mood { fields.append(("mood", mood)) }
+        if visibility == .public && guestVisible { fields.append(("guestVisible", "true")) }
+        if !imageIDs.isEmpty,
+           let data = try? JSONSerialization.data(withJSONObject: imageIDs),
+           let json = String(data: data, encoding: .utf8) {
+            fields.append(("imageIds", json))
+        }
+        if let width = video.width { fields.append(("videoWidth", String(width))) }
+        if let height = video.height { fields.append(("videoHeight", String(height))) }
+
+        let boundary = "tanzhen-\(UUID().uuidString)"
+        let bodyURL = try Self.makeMultipartBodyFile(
+            boundary: boundary,
+            fields: fields,
+            video: video
+        )
+        defer { try? FileManager.default.removeItem(at: bodyURL) }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        // 50MB 在弱网下需要更长的时间；进度条会让用户知道还在传。
+        request.timeoutInterval = 300
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        if let token = TokenStore.token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            let result = try await MessageMediaUploadTask(onProgress: onProgress)
+                .upload(request: request, fileURL: bodyURL)
+            data = result.0
+            response = result.1
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw APIError.network
+        }
+
+        guard let http = response as? HTTPURLResponse else { throw APIError.network }
+        guard (200..<300).contains(http.statusCode) else {
+            let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            if http.statusCode == 404 {
+                throw APIError.notFound(message ?? "内容已经不在了")
+            }
+            throw APIError.server(message ?? L10n.format("出错了（%lld）", http.statusCode))
+        }
+        guard let decoded = try? decoder.decode(CreatedPost.self, from: data) else {
+            throw APIError.decoding
+        }
+        return decoded.post
+    }
+
+    /// 把 multipart 请求体写到临时文件再上传，避免 50MB 视频整段进内存。
+    private static func makeMultipartBodyFile(
+        boundary: String,
+        fields: [(String, String)],
+        video: PostVideoUpload
+    ) throws -> URL {
+        let bodyURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tanzhen-multipart-\(UUID().uuidString).bin")
+        guard FileManager.default.createFile(atPath: bodyURL.path, contents: nil) else {
+            throw APIError.network
+        }
+        let handle = try FileHandle(forWritingTo: bodyURL)
+        defer { try? handle.close() }
+
+        func write(_ string: String) throws {
+            try handle.write(contentsOf: Data(string.utf8))
+        }
+
+        for (name, value) in fields {
+            try write("--\(boundary)\r\n")
+            try write("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n")
+            try write("\(value)\r\n")
+        }
+
+        try write("--\(boundary)\r\n")
+        try write("Content-Disposition: form-data; name=\"video\"; filename=\"video.mp4\"\r\n")
+        try write("Content-Type: video/mp4\r\n\r\n")
+        let videoHandle = try FileHandle(forReadingFrom: video.fileURL)
+        defer { try? videoHandle.close() }
+        while let chunk = try videoHandle.read(upToCount: 1_024 * 1_024), !chunk.isEmpty {
+            try handle.write(contentsOf: chunk)
+        }
+        try write("\r\n")
+
+        if let posterData = video.posterData, !posterData.isEmpty {
+            try write("--\(boundary)\r\n")
+            try write("Content-Disposition: form-data; name=\"poster\"; filename=\"poster.jpg\"\r\n")
+            try write("Content-Type: image/jpeg\r\n\r\n")
+            try handle.write(contentsOf: posterData)
+            try write("\r\n")
+        }
+
+        try write("--\(boundary)--\r\n")
+        return bodyURL
+    }
+
+    /// 视频播放地址：GET /api/posts/{postId}/video/{videoId}。
+    /// 服务端需按片刻可见性鉴权并支持 Range 请求，AVPlayer 才能边下边播。
+    func postVideoPlayback(postID: Int, videoID: Int) -> AuthorizedMedia? {
+        guard postID > 0, videoID > 0,
+              let url = Self.requestURL("/api/posts/\(postID)/video/\(videoID)", base: base)
+        else { return nil }
+        return AuthorizedMedia(
+            url: url,
+            authorization: TokenStore.token.map { "Bearer \($0)" }
+        )
+    }
+
+    /// 视频封面：GET /api/posts/{postId}/video/{videoId}/poster（JPEG）。
+    func postVideoPosterData(postID: Int, videoID: Int) async throws -> Data {
+        guard postID > 0, videoID > 0 else { throw APIError.server("这个视频不在了") }
+        return try await raw("/api/posts/\(postID)/video/\(videoID)/poster")
+    }
+
+    // MARK: - 慢信 AI 助手（DeepSeek）
+
+    /// POST /api/assistant/polish，body { "mode": "polish"|"opener", "text": "..." }。
+    /// 响应 { "suggestions": ["...", "..."] }（2–3 条），或服务端未启用时
+    /// { "enabled": false }。只发送用户在助手里确认的文字，不带聊天记录；
+    /// 建议只回填输入框，绝不由这里直接发送慢信。
+    func assistantPolish(mode: AssistantPolishMode, text: String) async throws -> AssistantPolishResult {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw APIError.server(mode == .polish ? "先写一点草稿，我再帮你润色" : "先简单说说你想聊什么")
+        }
+        // 第三方模型生成需要时间，给足超时，避免 10 秒默认超时误杀。
+        return try await request(
+            "/api/assistant/polish",
+            method: "POST",
+            body: ["mode": mode.rawValue, "text": trimmed],
+            timeout: 60,
+            as: AssistantPolishResult.self
+        )
+    }
+
     /// 服务端返回刚刚实际写入的回应；详情页随后会再次读取，以服务端状态为准。
     func respond(
         postId: Int,
@@ -806,16 +1022,31 @@ private final class MessageMediaUploadTask: NSObject, URLSessionDataDelegate, @u
 
     func upload(request: URLRequest, body: Data) async throws -> (Data, URLResponse) {
         try await withCheckedThrowingContinuation { continuation in
-            self.continuation = continuation
-            let queue = OperationQueue()
-            queue.maxConcurrentOperationCount = 1
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-            let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
-            self.session = session
-            onProgress(0)
+            let session = prepare(continuation: continuation)
             session.uploadTask(with: request, from: body).resume()
         }
+    }
+
+    /// 视频等大文件从磁盘上传，不整段读进内存。
+    func upload(request: URLRequest, fileURL: URL) async throws -> (Data, URLResponse) {
+        try await withCheckedThrowingContinuation { continuation in
+            let session = prepare(continuation: continuation)
+            session.uploadTask(with: request, fromFile: fileURL).resume()
+        }
+    }
+
+    private func prepare(
+        continuation: CheckedContinuation<(Data, URLResponse), Error>
+    ) -> URLSession {
+        self.continuation = continuation
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+        self.session = session
+        onProgress(0)
+        return session
     }
 
     func urlSession(

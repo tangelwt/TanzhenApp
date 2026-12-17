@@ -663,6 +663,11 @@ struct EncounterPostCard: View {
                 .buttonStyle(.plain)
             }
 
+            if let video = post.video {
+                PostVideoView(postID: post.id, video: video)
+                    .padding(.top, Theme.S.md)
+            }
+
             if !post.postImages.isEmpty {
                 PostImagesView(postID: post.id, images: post.postImages)
                     .padding(.top, 13)
