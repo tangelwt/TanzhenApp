@@ -595,6 +595,7 @@ struct EncounterPostCard: View {
     @State private var showingOptions = false
     @State private var showingReportConfirmation = false
     @State private var profileDestination: String?
+    @State private var showingDetailFromBodyTap = false
     @AppStorage(MutedAuthorsStore.storageKey) private var mutedAuthors = Data()
 
     init(
@@ -722,6 +723,9 @@ struct EncounterPostCard: View {
         }
         .navigationDestination(item: $profileDestination) { publicID in
             PublicProfileView(publicId: publicID, requestSource: .encounter)
+        }
+        .navigationDestination(isPresented: $showingDetailFromBodyTap) {
+            detailDestination(focusReply: false)
         }
     }
 
@@ -947,9 +951,9 @@ struct EncounterPostCard: View {
             .padding(.bottom, 11)
 
             if !post.content.isEmpty {
-                // 正文不包 NavigationLink：链接手势会吞掉长按选中。
-                // 进详情走回应/查看回应/图片，正文长按原生选中复制。
-                SelectableText(text: post.content)
+                // 正文点按进详情、长按原生选中复制：单点手势挂在
+                // UITextView 上且不吞触摸，与长按选区靠时长区分。
+                SelectableText(text: post.content, onTap: { showingDetailFromBodyTap = true })
             }
 
             if let video = post.video {

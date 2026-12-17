@@ -598,6 +598,27 @@ struct SelectableText: UIViewRepresentable {
     var color: Color = Theme.C.text
     var lineSpacing: CGFloat = Theme.bodyLineSpacing
     var selectable = true
+    /// 点按回调（如广场正文点按进详情）。长按仍走原生选中复制，
+    /// 两者靠手势时长区分；已有选区时点按只取消选区，不触发回调。
+    var onTap: (() -> Void)?
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onTap: (() -> Void)?
+
+        @objc func handleTap(_ gesture: UITapGestureRecognizer) {
+            guard gesture.state == .ended,
+                  let view = gesture.view as? UITextView,
+                  view.selectedRange.length == 0 else { return }
+            onTap?()
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool { true }
+    }
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -609,10 +630,19 @@ struct SelectableText: UIViewRepresentable {
         view.dataDetectorTypes = []
         view.adjustsFontForContentSizeCategory = true
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let tap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleTap(_:))
+        )
+        // 不吞触摸：长按选中、拖把手仍由 UITextView 原生处理。
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
         return view
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.onTap = onTap
         view.isSelectable = selectable
         if view.text != text || view.attributedText == nil {
             view.attributedText = attributed
