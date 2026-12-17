@@ -412,6 +412,8 @@ private struct CornerSettingsView: View {
     @State private var doc: DocKind?
     @State private var error: String?
     @State private var showShareCopiedToast = false
+    @State private var officialProfile: PublicProfile?
+    @State private var loadingOfficial = false
     @State private var shareToastTask: Task<Void, Never>?
     @AppStorage(MutedAuthorsStore.storageKey) private var mutedAuthors = Data()
 
@@ -433,6 +435,8 @@ private struct CornerSettingsView: View {
                     .padding(.top, Theme.S.md)
                 shareCard
                     .padding(.top, Theme.S.md)
+                feedbackCard
+                    .padding(.top, Theme.S.md)
                 dangerCard
                     .padding(.top, Theme.S.md)
             }
@@ -444,6 +448,9 @@ private struct CornerSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .shareCopiedToast(isPresented: showShareCopiedToast)
         .sheet(item: $doc) { DocView(kind: $0) }
+        .navigationDestination(item: $officialProfile) { profile in
+            ChatView(profile: profile, focusComposerOnAppear: true, initialDraft: L10n.string("新版用着顺手吗？哪里别扭，告诉我："))
+        }
     }
 
     /// 温和推送开关：只提醒慢信与同频邀请，无红点、不带正文。
@@ -574,6 +581,31 @@ private struct CornerSettingsView: View {
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
             withAnimation { showShareCopiedToast = false }
+        }
+    }
+
+    /// 给探真提意见：直达给慢客厅写慢信（官方账号特殊通道，无需同频）。
+    private var feedbackCard: some View {
+        VStack(spacing: 0) {
+            Button {
+                Task { await openFeedback() }
+            } label: {
+                shareRow(icon: "envelope.open", title: L10n.string(loadingOfficial ? "正在打开…" : "给探真提意见"))
+            }
+            .buttonStyle(.plain)
+            .disabled(loadingOfficial)
+        }
+        .card(padding: 0)
+    }
+
+    private func openFeedback() async {
+        loadingOfficial = true
+        defer { loadingOfficial = false }
+        do {
+            let lookup = try await API.shared.lookup(publicId: "9U3VFS3L")
+            officialProfile = lookup.profile
+        } catch {
+            showError(error.localizedDescription)
         }
     }
 

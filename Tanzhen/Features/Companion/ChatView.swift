@@ -70,9 +70,12 @@ struct ChatView: View {
     @FocusState private var composerFocused: Bool
     @FocusState private var letterBlockFocused: UUID?
 
-    init(profile: PublicProfile, focusComposerOnAppear: Bool = false) {
+    init(profile: PublicProfile, focusComposerOnAppear: Bool = false, initialDraft: String = "") {
         self.profile = profile
         self.focusComposerOnAppear = focusComposerOnAppear
+        if !initialDraft.isEmpty {
+            _letterBlocks = State(initialValue: [LetterDraftBlock(text: initialDraft)])
+        }
         _vm = StateObject(wrappedValue: ChatVM(profile: profile))
         // 信封/钢笔入口直达写信页：首屏就是信纸，不先闪历史页再跳转。
         _showLetterComposer = State(initialValue: focusComposerOnAppear)
