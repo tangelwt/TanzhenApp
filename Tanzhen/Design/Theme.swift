@@ -215,11 +215,14 @@ struct SlowQuestionBanner: View {
                 Button {
                     onAnswer?(daily)
                 } label: {
-                    Label("往期问题", systemImage: "clock.arrow.circlepath")
+                    HStack(spacing: 10) {
+                        Text("Answer")
+                        Image(systemName: "arrow.right")
+                    }
                         .font(Theme.F.caption.weight(.semibold))
                         .foregroundStyle(Theme.C.accentDeep)
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 26)
                         .background(Theme.C.surface.opacity(0.75))
                         .clipShape(Capsule())
                 }
