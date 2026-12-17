@@ -25,7 +25,7 @@ enum Theme {
         static let weatherSurface  = Color(hex: 0xFDF9F1) // .weather 提白（原 F9F2E8）
         static let accent          = Color(hex: 0xBF603D) // --color-accent
         static let accentBtn       = terra
-        static let accentSoft      = Color(hex: 0xFBF3EA) // .secondary 提白（原 F9EEE4）
+        static let accentSoft      = Color(hex: 0xF9EEE4) // .secondary
         static let accentMuted     = Color(hex: 0xF8DCCA) // 选中标签底
         static let accentDisabled  = Color(hex: 0xE9DED2) // .primary:disabled
         static let leaf            = Color(hex: 0x566943) // 仅极小点缀（标签/心情）
