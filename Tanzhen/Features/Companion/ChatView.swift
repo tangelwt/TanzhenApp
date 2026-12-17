@@ -39,6 +39,19 @@ struct ChatView: View {
     @State private var showAssistant = false
     @State private var showLetterComposer = false
     @State private var letterBlocks: [LetterDraftBlock] = [LetterDraftBlock(text: "")]
+    /// 写信页「阅后即焚」勾选，默认关；寄出成功后复位。
+    @State private var letterBurnAfterRead = false
+    /// 这封草稿是否已经过 AI 助手：先润色后勾焚毁时要在小字里如实说明。
+    @State private var letterAssistantUsed = false
+    /// 正在打开阅读的阅后即焚信；正文只存内存，合上即焚毁并清空，见 burnLetterReader。
+    @State private var readingBurnMessage: ChatMessage?
+    /// 阅读中焚毁信的段媒体（图片/语音数据），同样只存内存、不落盘。
+    @State private var readingBurnMedia: [String: Data] = [:]
+    @State private var openingBurnMessageID: String?
+    @State private var readerFullScreenImage: ChatFullScreenImage?
+    @State private var burnProgress: Double = 0
+    @State private var isBurningLetter = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var focusedLetterBlockID: UUID?
     @State private var showConnectionGuide = false
     @State private var showBoundaryMessagePicker = false
@@ -197,6 +210,9 @@ struct ChatView: View {
         }
         .fullScreenCover(item: $fullScreenImage) { item in
             FullScreenChatImageView(image: item.image)
+        }
+        .fullScreenCover(item: $readingBurnMessage) { message in
+            burnLetterReader(message)
         }
         .confirmationDialog("不再同频？", isPresented: $showEndConfirm, titleVisibility: .visible) {
             Button("不再同频", role: .destructive) { Task { await endCompanion() } }
@@ -404,6 +420,12 @@ struct ChatView: View {
         let isMine = message.senderId == session.me?.id
         if GentleStatusMessage.isStatusMessage(message.content) {
             EmptyView()
+        } else if message.isBurnPlaceholder {
+            burnPlaceholderRow(message, isMine: isMine)
+        } else if message.isBurnAfterRead && !isMine {
+            // 收到的阅后即焚信在历史里只露密封卡，正文不进列表；
+            // 轻点打开阅读页，读完合上才焚毁，避免滑过历史就误焚。
+            sealedBurnLetterCard(message)
         } else {
             VStack(alignment: .leading, spacing: Theme.S.md) {
                 HStack(spacing: 13) {
@@ -423,6 +445,9 @@ struct ChatView: View {
                             .foregroundStyle(Theme.C.textMuted)
                     }
                     Spacer(minLength: Theme.S.sm)
+                    if message.isBurnAfterRead {
+                        burnBadge
+                    }
                     if isMine {
                         deliveryControl(for: message)
                     }
@@ -434,7 +459,9 @@ struct ChatView: View {
                     .font(.system(.body, design: .serif))
                     .foregroundStyle(Color(hex: 0x453B32))
 
-                letterContent(message, isMine: isMine)
+                letterContent(message, isMine: isMine) { image in
+                    fullScreenImage = ChatFullScreenImage(image: image)
+                }
 
                 Text(isMine ? (session.me?.displayName ?? L10n.string("我")) : profile.displayName)
                     .font(.system(.body, design: .serif))
@@ -452,15 +479,19 @@ struct ChatView: View {
                     .stroke(Theme.C.borderSoft, lineWidth: 1)
             )
             .contextMenu {
-                if message.kind == .text || message.kind == .letter {
+                // 阅后即焚信禁用复制、转发与举报（举报会留正文证据）。
+                if !message.isBurnAfterRead,
+                   message.kind == .text || message.kind == .letter {
                     Button("复制", systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = message.kind == .letter ? message.letterText : message.content
                     }
                 }
-                Button("转发", systemImage: "arrowshape.turn.up.right") {
-                    forwardingMessage = message
+                if !message.isBurnAfterRead {
+                    Button("转发", systemImage: "arrowshape.turn.up.right") {
+                        forwardingMessage = message
+                    }
                 }
-                if !isMine {
+                if !isMine && !message.isBurnAfterRead {
                     Button("举报这条消息", systemImage: "flag", role: .destructive) {
                         messagePendingReport = message
                     }
@@ -472,8 +503,441 @@ struct ChatView: View {
         }
     }
 
+    /// 小火焰 +「阅后即焚」，温柔标记，不吓人。
+    private var burnBadge: some View {
+        Label("阅后即焚", systemImage: "flame")
+            .font(Theme.F.tiny)
+            .foregroundStyle(Theme.C.accentDeep)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Theme.C.accentSoft, in: Capsule())
+            .accessibilityLabel("阅后即焚")
+    }
+
+    /// 未打开的阅后即焚信：密封卡，只说清规则，不露正文。
+    private func sealedBurnLetterCard(_ message: ChatMessage) -> some View {
+        Button {
+            Task { await openBurnLetter(message) }
+        } label: {
+            VStack(alignment: .leading, spacing: Theme.S.md) {
+                HStack(spacing: 13) {
+                    ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.format("来自 %@", profile.displayName))
+                            .font(Theme.F.name)
+                            .foregroundStyle(Theme.C.text)
+                        Text(RelativeTime.of(message.date))
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.textMuted)
+                    }
+                    Spacer(minLength: Theme.S.sm)
+                    burnBadge
+                }
+
+                HStack(spacing: Theme.S.md) {
+                    Image(systemName: "flame")
+                        .font(.system(size: 22, weight: .light))
+                        .foregroundStyle(Theme.C.accent)
+                        .frame(width: 48, height: 48)
+                        .background(Theme.C.accentSoft, in: Circle())
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("一封阅后即焚的信")
+                            .font(.system(.body, design: .serif))
+                            .foregroundStyle(Color(hex: 0x453B32))
+                        Text("轻点打开。读完合上后，它会化作灰烬，不再保留。")
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.textMuted)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    if openingBurnMessageID == message.id {
+                        ProgressView()
+                            .tint(Theme.C.accent)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.C.surface)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
+                    .stroke(Theme.C.borderSoft, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(openingBurnMessageID != nil)
+        .accessibilityLabel(
+            L10n.format("来自 %@ 的一封阅后即焚的信，轻点打开，读完合上后会化作灰烬", profile.displayName)
+        )
+        .contextMenu {
+            // 阅后即焚信禁用举报：举报会把正文留作证据，与焚毁承诺冲突。
+            // 不想打开也可以直接焚毁：同样只留灰烬占位，并通知服务端删副本。
+            Button("不打开，直接焚毁", systemImage: "flame", role: .destructive) {
+                Task { await burnWithoutReading(message) }
+            }
+        }
+    }
+
+    /// 打开密封的焚毁信：正文与段媒体从服务端拉到内存才呈现，绝不落盘。
+    /// 拉不到（断网/已被焚毁）时信仍保持密封，不会误焚。
+    private func openBurnLetter(_ message: ChatMessage) async {
+        guard openingBurnMessageID == nil else { return }
+        openingBurnMessageID = message.id
+        defer { openingBurnMessageID = nil }
+        do {
+            let opened = try await vm.openBurnLetter(message)
+            readingBurnMedia = opened.media
+            burnProgress = 0
+            isBurningLetter = false
+            readingBurnMessage = opened.message
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// 焚毁后历史里留的一行灰烬占位：只有这句话和日期，没有正文，
+    /// 免得信凭空消失让人不安。发送方占位说明正文不在本机留存。
+    private func burnPlaceholderRow(_ message: ChatMessage, isMine: Bool) -> some View {
+        HStack(spacing: Theme.S.sm) {
+            Image(systemName: "smoke")
+                .font(.system(size: 14, weight: .light))
+                .foregroundStyle(Theme.C.textDecorative)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(message.burnPlaceholder == .sent
+                     ? L10n.format("一封阅后即焚的信已经寄给 %@", profile.displayName)
+                     : "一封信已经化作灰烬")
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Theme.C.textMuted)
+                Text(message.burnPlaceholder == .sent
+                     ? "正文不在这台手机上留存"
+                     : "正文已经不在了")
+                    .font(Theme.F.tiny)
+                    .foregroundStyle(Theme.C.textDecorative)
+            }
+            Spacer(minLength: Theme.S.sm)
+            Text(Self.burnPlaceholderDateText(message.burnPlaceholderDate))
+                .font(Theme.F.tiny)
+                .foregroundStyle(Theme.C.textMuted)
+        }
+        .padding(.horizontal, Theme.S.md)
+        .padding(.vertical, Theme.S.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contextMenu {
+            Button("删除这一行", systemImage: "trash", role: .destructive) {
+                messagePendingDeletion = message
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func burnPlaceholderDateText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale.current
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return formatter.string(from: date)
+    }
+
+    private func burnWithoutReading(_ message: ChatMessage) async {
+        voicePlayer.stop()
+        if !(await vm.burn(message)) {
+            actionError = L10n.string("焚毁没有完成，这封信还密封着，稍后再试。")
+        }
+    }
+
+    // MARK: - 阅后即焚阅读页
+
+    /// 打开后的信件页：正文与段媒体只在内存（readingBurnMessage /
+    /// readingBurnMedia），不落盘、不提供复制/转发/举报。
+    /// 合上（右上角或「读完了」）即触发焚烧动画并焚毁：
+    /// 本机密封存根变灰烬占位、内存正文清空、通知服务端删中继副本与段媒体。
+    private func burnLetterReader(_ message: ChatMessage) -> some View {
+        ZStack {
+            Theme.C.bg.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                HStack(spacing: Theme.S.sm) {
+                    burnBadge
+                    Spacer(minLength: 0)
+                    Button {
+                        closeBurnLetterReader(message)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.C.textMuted)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isBurningLetter)
+                    .accessibilityLabel("合上这封信并焚毁")
+                }
+                .padding(.horizontal, Theme.S.screenH)
+                .padding(.top, Theme.S.sm)
+
+                ScrollView {
+                    burnLetterCard(message)
+                        .padding(.horizontal, Theme.S.screenH)
+                        .padding(.vertical, Theme.S.md)
+                }
+
+                VStack(spacing: Theme.S.sm) {
+                    Text("合上后，这封信会化作灰烬，不再保留。")
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                    Button {
+                        closeBurnLetterReader(message)
+                    } label: {
+                        Label("读完了", systemImage: "flame")
+                            .font(Theme.F.caption.weight(.semibold))
+                            .frame(minHeight: 44)
+                            .padding(.horizontal, Theme.S.xl)
+                    }
+                    .foregroundStyle(.white)
+                    .background(Theme.C.accentBtn, in: Capsule())
+                    .buttonStyle(.plain)
+                    .disabled(isBurningLetter)
+                    .accessibilityLabel("读完了，合上并焚毁这封信")
+                }
+                .padding(.horizontal, Theme.S.screenH)
+                .padding(.vertical, Theme.S.md)
+            }
+        }
+        .fullScreenCover(item: $readerFullScreenImage) { item in
+            FullScreenChatImageView(image: item.image)
+        }
+        .interactiveDismissDisabled(isBurningLetter)
+    }
+
+    private func burnLetterCard(_ message: ChatMessage) -> some View {
+        let progress = burnProgress
+        return VStack(alignment: .leading, spacing: Theme.S.md) {
+            HStack(spacing: 13) {
+                ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.format("来自 %@", profile.displayName))
+                        .font(Theme.F.name)
+                        .foregroundStyle(Theme.C.text)
+                    Text(RelativeTime.of(message.date))
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                }
+                Spacer(minLength: Theme.S.sm)
+                burnBadge
+            }
+
+            Text(L10n.format("亲爱的 %@：", session.me?.displayName ?? L10n.string("我")))
+                .font(.system(.body, design: .serif))
+                .foregroundStyle(Color(hex: 0x453B32))
+
+            burnLetterContent(message)
+
+            Text(profile.displayName)
+                .font(.system(.body, design: .serif))
+                .foregroundStyle(Color(hex: 0x453B32))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.C.surface)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
+                .stroke(Theme.C.borderSoft, lineWidth: 1)
+        )
+        // 焚烧动画（约 1.8 秒）：信纸边缘先燃起暖光，底部火光上涌，
+        // 正文渐渐模糊淡去，光点/灰烬飘散，最后只剩一句话。
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [Color(hex: 0xE8A15C), Color(hex: 0xBF603D), Color(hex: 0xE8A15C)],
+                        startPoint: .bottomLeading,
+                        endPoint: .topTrailing
+                    ),
+                    lineWidth: 2 + 3 * progress
+                )
+                .blur(radius: 6 * progress)
+                .opacity(progress)
+        }
+        .overlay(alignment: .bottom) {
+            LinearGradient(
+                colors: [Color(hex: 0xBF603D).opacity(0.45 * progress), .clear],
+                startPoint: .bottom,
+                endPoint: .top
+            )
+            .frame(height: 320)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
+            .allowsHitTesting(false)
+        }
+        .overlay { burnParticles(progress: progress) }
+        .opacity(1 - 0.25 * progress)
+        .blur(radius: reduceMotion ? 0 : 5 * progress)
+        .scaleEffect(1 - 0.03 * progress)
+        // 结尾文案在信纸效果之外浮现，不被模糊/淡出带走。
+        .overlay {
+            VStack(spacing: Theme.S.sm) {
+                Image(systemName: "smoke")
+                    .font(.system(size: 26, weight: .light))
+                    .foregroundStyle(Theme.C.textDecorative)
+                Text("这封信已经化作灰烬")
+                    .font(.system(.body, design: .serif))
+                    .foregroundStyle(Theme.C.textMuted)
+            }
+            .opacity(min(1, max(0, (progress - 0.5) * 2)))
+            .allowsHitTesting(false)
+        }
+        .allowsHitTesting(!isBurningLetter)
+    }
+
+    /// 灰烬/光点飘散：位置由序号确定性生成，避免每次重绘跳动。
+    private func burnParticles(progress: Double) -> some View {
+        GeometryReader { proxy in
+            ZStack {
+                ForEach(0..<26, id: \.self) { index in
+                    let seed = Double(index + 1)
+                    let xFraction = (sin(seed * 12.9898) * 43758.5453)
+                        .truncatingRemainder(dividingBy: 1)
+                    let rise = 140 + abs(sin(seed * 78.233)) * 300
+                    let size = 3 + abs(sin(seed * 39.425)) * 4
+                    Circle()
+                        .fill(index % 3 == 0
+                              ? Theme.C.textDecorative.opacity(0.7)
+                              : Color(hex: 0xE8A15C).opacity(0.85))
+                        .frame(width: size, height: size)
+                        .position(
+                            x: abs(xFraction) * proxy.size.width,
+                            y: proxy.size.height - progress * rise
+                        )
+                        .opacity(progress <= 0 ? 0 : (1 - progress) * 0.9)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// 焚毁信正文只从内存渲染：段图片用内存数据成像，段语音用内存数据播放。
     @ViewBuilder
-    private func letterContent(_ message: ChatMessage, isMine: Bool) -> some View {
+    private func burnLetterContent(_ message: ChatMessage) -> some View {
+        if message.kind == .letter {
+            VStack(alignment: .leading, spacing: Theme.S.md) {
+                ForEach(Array(message.letterSegments.enumerated()), id: \.offset) { _, segment in
+                    if segment.isText, let text = segment.text, !text.isEmpty {
+                        Text(text)
+                            .font(.system(size: 16.5, design: .serif))
+                            .foregroundStyle(Color(hex: 0x453B32))
+                            .lineSpacing(10)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else if segment.isImage, let imageID = segment.id,
+                              let data = readingBurnMedia[imageID],
+                              let image = UIImage(data: data) {
+                        Button {
+                            readerFullScreenImage = ChatFullScreenImage(image: image)
+                        } label: {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 300 * 0.77)
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("信中的图片，轻点全屏查看")
+                    } else if segment.isVoice, let voiceID = segment.id,
+                              let data = readingBurnMedia[voiceID] {
+                        burnLetterVoiceBar(
+                            ChatVoiceAttachment(id: voiceID, durationMs: segment.durationMs ?? 0),
+                            data: data
+                        )
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            // 服务端只允许 letter 带 burnAfterRead；其余形态兜底只显正文。
+            Text(message.content)
+                .font(.system(size: 16.5, design: .serif))
+                .foregroundStyle(Color(hex: 0x453B32))
+                .lineSpacing(10)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func burnLetterVoiceBar(_ voice: ChatVoiceAttachment, data: Data) -> some View {
+        Button {
+            voicePlayer.toggle(voice: voice, data: data)
+        } label: {
+            HStack(spacing: Theme.S.md) {
+                Image(systemName: voiceIcon(for: voice))
+                    .font(.system(size: 15, weight: .semibold))
+                Image(systemName: "waveform")
+                    .font(.system(size: 20, weight: .medium))
+                if voicePlayer.playingID == voice.id {
+                    ProgressView(value: voicePlayer.progress)
+                        .tint(Theme.C.accent)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                Text(voice.durationText)
+                    .font(Theme.F.caption)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Theme.C.text)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.C.accentSoft)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous)
+                    .stroke(Theme.C.borderSoft, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .accessibilityLabel(L10n.format("收到的语音，时长 %@", voice.durationText))
+        .accessibilityHint(L10n.string(voicePlayer.playingID == voice.id ? "轻点停止播放" : "轻点播放"))
+    }
+
+    /// 合上即焚：先停语音、起动画，同时落盘占位并通知服务端；
+    /// 动画结束关闭阅读页并清空内存正文与段媒体。
+    private func closeBurnLetterReader(_ message: ChatMessage) {
+        guard !isBurningLetter else { return }
+        isBurningLetter = true
+        voicePlayer.stop()
+        readerFullScreenImage = nil
+        let duration = reduceMotion ? 0.4 : 1.8
+        withAnimation(.easeInOut(duration: duration)) {
+            burnProgress = 1
+        }
+        Task {
+            let burned = await vm.burn(message)
+            try? await Task.sleep(for: .seconds(duration + 0.15))
+            readingBurnMessage = nil
+            readingBurnMedia = [:]
+            burnProgress = 0
+            isBurningLetter = false
+            if !burned {
+                actionError = L10n.string("焚毁没有完成，这封信还密封着，稍后再试。")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func letterContent(
+        _ message: ChatMessage,
+        isMine: Bool,
+        onImageTap: @escaping (UIImage) -> Void
+    ) -> some View {
         switch message.kind {
         case .text:
             Text(message.content)
@@ -494,9 +958,7 @@ struct ChatView: View {
                     peerID: profile.id,
                     images: message.chatImages,
                     width: 260,
-                    onImageTap: { image in
-                        fullScreenImage = ChatFullScreenImage(image: image)
-                    }
+                    onImageTap: onImageTap
                 )
                 .id("letter-images-\(message.id)")
                 .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
@@ -516,13 +978,17 @@ struct ChatView: View {
                     .foregroundStyle(Theme.C.textMuted)
             }
         case .letter:
-            letterSegmentsContent(message, isMine: isMine)
+            letterSegmentsContent(message, isMine: isMine, onImageTap: onImageTap)
         }
     }
 
     /// 信纸内按段落顺序呈现：文字、整幅图片、长方形语音框交错。
     @ViewBuilder
-    private func letterSegmentsContent(_ message: ChatMessage, isMine: Bool) -> some View {
+    private func letterSegmentsContent(
+        _ message: ChatMessage,
+        isMine: Bool,
+        onImageTap: @escaping (UIImage) -> Void
+    ) -> some View {
         VStack(alignment: .leading, spacing: Theme.S.md) {
             ForEach(Array(message.letterSegments.enumerated()), id: \.offset) { _, segment in
                 if segment.isText, let text = segment.text, !text.isEmpty {
@@ -538,9 +1004,7 @@ struct ChatView: View {
                         peerID: profile.id,
                         images: [ChatImageAttachment(id: imageID)],
                         width: 300,
-                        onImageTap: { image in
-                            fullScreenImage = ChatFullScreenImage(image: image)
-                        }
+                        onImageTap: onImageTap
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
@@ -662,6 +1126,8 @@ struct ChatView: View {
                         .foregroundStyle(Color(hex: 0x453B32))
                         .frame(maxWidth: .infinity, alignment: .trailing)
 
+                    burnAfterReadToggle
+
                     if let error = vm.sendError {
                         Text(L10n.string(error))
                             .font(Theme.F.tiny)
@@ -689,15 +1155,19 @@ struct ChatView: View {
                 HStack(spacing: Theme.S.sm) {
                     mediaMenu
 
+                    // 阅后即焚的信禁用 DeepSeek 助手：正文不经过第三方 AI。
                     Button {
                         letterBlockFocused = nil
                         showAssistant = true
                     } label: {
                         composerIcon("sparkles")
+                            .opacity(letterBurnAfterRead ? 0.35 : 1)
                     }
                     .buttonStyle(.plain)
-                    .disabled(vm.isSending)
-                    .accessibilityLabel("帮我想想（AI 助手）")
+                    .disabled(vm.isSending || letterBurnAfterRead)
+                    .accessibilityLabel(letterBurnAfterRead
+                        ? "阅后即焚的信不使用 AI 助手"
+                        : "帮我想想（AI 助手）")
 
                     Button {
                         voicePlayer.stop()
@@ -758,6 +1228,30 @@ struct ChatView: View {
                 }
                 .ignoresSafeArea()
             }
+    }
+
+    /// 写信页可选「阅后即焚」，默认关。小字如实说明边界，不宣称绝对保密。
+    private var burnAfterReadToggle: some View {
+        VStack(alignment: .leading, spacing: Theme.S.sm) {
+            Divider().overlay(Theme.C.borderSoft)
+            Toggle(isOn: $letterBurnAfterRead) {
+                Label("阅后即焚", systemImage: "flame")
+                    .font(Theme.F.body)
+                    .foregroundStyle(Theme.C.text)
+            }
+            .tint(Theme.C.accent)
+            .disabled(vm.isSending)
+            Text(letterBurnAfterRead
+                 ? (letterAssistantUsed
+                    ? "对方读完合上后，这封信会化作灰烬，双方都不再保留正文；你这台手机上寄出后也只留一行灰烬占位。注意：这封草稿已经经过 AI 助手润色，勾选焚毁撤不回那一步。截图和拍照也防不住，请只写你愿意被这样留下的内容。"
+                    : "对方读完合上后，这封信会化作灰烬，双方都不再保留正文；你这台手机上寄出后也只留一行灰烬占位。AI 助手不会参与这封信。但截图和拍照防不住，请只写你愿意被这样留下的内容。")
+                 : "打开后，对方读完合上，这封信就会化作灰烬。截图和拍照防不住，它不是绝对保密。")
+                .font(Theme.F.tiny)
+                .foregroundStyle(Theme.C.textMuted)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, Theme.S.sm)
     }
 
     @ViewBuilder
@@ -865,6 +1359,7 @@ struct ChatView: View {
     }
 
     private func applyAssistantSuggestion(_ suggestion: String) {
+        letterAssistantUsed = true
         // AI 只润色文字段，不动图片/语音的位置。
         if let focusedLetterBlockID,
            let index = letterBlocks.firstIndex(where: { $0.id == focusedLetterBlockID && $0.text != nil }) {
@@ -907,15 +1402,20 @@ struct ChatView: View {
 
                     messageContent(message, isMine: isMine)
                         .contextMenu {
-                            if message.kind == .text || message.kind == .letter {
+                            // 气泡形态保留停用；若以后启用，阅后即焚信同样
+                            // 禁用复制/转发/举报，且需先补密封卡打开流程。
+                            if !message.isBurnAfterRead,
+                               message.kind == .text || message.kind == .letter {
                                 Button("复制", systemImage: "doc.on.doc") {
                                     UIPasteboard.general.string = message.kind == .letter ? message.letterText : message.content
                                 }
                             }
-                            Button("转发", systemImage: "arrowshape.turn.up.right") {
-                                forwardingMessage = message
+                            if !message.isBurnAfterRead {
+                                Button("转发", systemImage: "arrowshape.turn.up.right") {
+                                    forwardingMessage = message
+                                }
                             }
-                            if !isMine {
+                            if !isMine && !message.isBurnAfterRead {
                                 Button("举报这条消息", systemImage: "flag", role: .destructive) {
                                     messagePendingReport = message
                                 }
@@ -1393,8 +1893,10 @@ struct ChatView: View {
 
     private func sendComposerContent() async {
         if presentation == .letter {
-            if await vm.sendLetter(letterBlocks) {
+            if await vm.sendLetter(letterBlocks, burnAfterRead: letterBurnAfterRead) {
                 letterBlocks = [LetterDraftBlock(text: "")]
+                letterBurnAfterRead = false
+                letterAssistantUsed = false
                 focusedLetterBlockID = nil
                 letterBlockFocused = nil
                 showLetterComposer = false
@@ -1796,7 +2298,13 @@ private struct ForwardMessageSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if loading {
+                if message.isBurnAfterRead {
+                    // 入口已禁用，这里兜底：阅后即焚信不能转发。
+                    Text("阅后即焚的信不能转发")
+                        .font(Theme.F.body)
+                        .foregroundStyle(Theme.C.textMuted)
+                        .padding(Theme.S.xxl)
+                } else if loading {
                     ProgressView()
                 } else if companions.isEmpty {
                     Text("还没有可以转发的同频联系人")
@@ -1860,6 +2368,7 @@ private struct ForwardMessageSheet: View {
     }
 
     private func forward(to profile: PublicProfile) async {
+        guard !message.isBurnAfterRead else { return }
         guard let ownerID = session.me?.id else { return }
         forwardingToID = profile.id
         defer { forwardingToID = nil }
@@ -2202,7 +2711,9 @@ final class ChatVM: ObservableObject {
     }
 
     /// 邮件式慢信：段落顺序保留，媒体以本地 id 占位，投递时换成 upload id。
-    func sendLetter(_ blocks: [LetterDraftBlock]) async -> Bool {
+    /// 阅后即焚信在投递成功前正文只在本机草稿里（重试需要），
+    /// 服务端接受后立即换成灰烬占位，本机不留正文（见 deliver）。
+    func sendLetter(_ blocks: [LetterDraftBlock], burnAfterRead: Bool = false) async -> Bool {
         guard let ownerID else { return false }
         var segments: [ChatLetterSegment] = []
         var media: [String: Data] = [:]
@@ -2250,7 +2761,8 @@ final class ChatVM: ObservableObject {
             images: images,
             voice: firstVoice,
             deliveryStateRaw: ChatDeliveryState.sending.rawValue,
-            segments: segments
+            segments: segments,
+            burnAfterRead: burnAfterRead ? true : nil
         )
         return await queue(queued, media: media)
     }
@@ -2261,8 +2773,84 @@ final class ChatVM: ObservableObject {
 
     func delete(_ message: ChatMessage) async throws {
         guard let ownerID else { return }
+        // 收到的未焚毁焚毁信不能只删本机存根——服务端副本还在，
+        // 下次同步会再出现；删除即焚毁（占位 + 服务端确认）。
+        if message.isBurnAfterRead, !message.isBurnPlaceholder,
+           message.senderId != ownerID {
+            if !(await burn(message)) {
+                throw APIError.server("焚毁没有完成，这封信还密封着，稍后再试。")
+            }
+            return
+        }
         try await ChatLocalStore.shared.delete(message, ownerID: ownerID, peerID: profile.id)
         messages.removeAll { $0.id == message.id }
+    }
+
+    /// 打开一封密封的阅后即焚信：从服务端领取列表里取正文，
+    /// 段媒体逐个下载到内存，绝不落盘。取不到时抛错，信保持密封。
+    func openBurnLetter(
+        _ sealed: ChatMessage
+    ) async throws -> (message: ChatMessage, media: [String: Data]) {
+        guard let ownerID else { throw APIError.network }
+        let pending = try await API.shared.pendingMessages(with: profile.id)
+        guard let message = pending.first(where: { $0.id == sealed.id }),
+              message.isBurnAfterRead
+        else {
+            // 服务端已经没有这封信（可能在另一台设备读完焚毁）：
+            // 本机存根直接变灰烬占位，不再假装还能打开。
+            _ = try? await ChatLocalStore.shared.replaceWithBurnPlaceholder(
+                sealed,
+                placeholder: .burned,
+                burnedAt: Date().timeIntervalSince1970 * 1_000,
+                ownerID: ownerID,
+                peerID: profile.id
+            )
+            if let refreshed = try? await ChatLocalStore.shared.messages(
+                ownerID: ownerID,
+                peerID: profile.id
+            ) {
+                messages = refreshed
+            }
+            throw APIError.server("这封信已经不在了，可能已经化作灰烬。")
+        }
+        var media: [String: Data] = [:]
+        for segment in message.letterSegments where segment.isImage || segment.isVoice {
+            guard let attachmentID = segment.id, media[attachmentID] == nil else { continue }
+            media[attachmentID] = try await API.shared.messageMediaData(
+                with: profile.id,
+                attachmentID: attachmentID
+            )
+        }
+        return (message, media)
+    }
+
+    /// 焚毁一封收到的阅后即焚信：先把本机存根换成灰烬占位
+    /// （含删除任何残留媒体文件与图片缓存），再通知服务端删中继副本
+    /// 与段媒体。服务端确认失败不回滚本机占位——正文已不在本机，
+    /// 下次收件同步凭占位补发 burn（幂等）。返回本机焚毁是否完成。
+    func burn(_ message: ChatMessage) async -> Bool {
+        guard let ownerID, message.isBurnAfterRead, !message.isBurnPlaceholder else {
+            return false
+        }
+        do {
+            let result = try await ChatLocalStore.shared.replaceWithBurnPlaceholder(
+                message,
+                placeholder: .burned,
+                burnedAt: Date().timeIntervalSince1970 * 1_000,
+                ownerID: ownerID,
+                peerID: profile.id
+            )
+            ChatImageLoader.evictCachedImages(
+                ownerID: ownerID,
+                peerID: profile.id,
+                attachmentIDs: result.removedAttachmentIDs
+            )
+            append(result.placeholder)
+        } catch {
+            return false
+        }
+        try? await API.shared.burnMessages(from: profile.id, ids: [message.id])
+        return true
     }
 
     private func append(_ message: ChatMessage) {
@@ -2411,7 +2999,10 @@ final class ChatVM: ObservableObject {
                     )
                 }
                 sent = try await API.shared.sendLetterMessage(
-                    to: profile.id, segments: uploadSegments, clientID: message.id
+                    to: profile.id,
+                    segments: uploadSegments,
+                    clientID: message.id,
+                    burnAfterRead: message.isBurnAfterRead
                 )
                 let sentMediaIDs = sent.letterSegments.compactMap { segment -> String? in
                     (segment.isImage || segment.isVoice) ? segment.id : nil
@@ -2420,6 +3011,42 @@ final class ChatVM: ObservableObject {
                 localMedia = Dictionary(uniqueKeysWithValues: zip(sentMediaIDs, sourceData).map {
                     ($0.0, $0.1)
                 })
+            }
+
+            if message.isBurnAfterRead {
+                // 发送方无服务端副本，发送响应虽回显正文，本机不留：
+                // 只存灰烬占位，草稿正文与段媒体文件一并删除。
+                // 无法实时感知对方何时焚毁，所以寄出即占位，不等对方读完。
+                let result = try await ChatLocalStore.shared.replaceWithBurnPlaceholder(
+                    sent,
+                    placeholder: .sent,
+                    ownerID: ownerID,
+                    peerID: profile.id
+                )
+                if sent.id != message.id {
+                    // 占位已落盘，再删草稿那条（连同它的媒体文件）。
+                    if let draft = try? await ChatLocalStore.shared.message(
+                        id: message.id,
+                        ownerID: ownerID,
+                        peerID: profile.id
+                    ) {
+                        try? await ChatLocalStore.shared.delete(
+                            draft,
+                            ownerID: ownerID,
+                            peerID: profile.id
+                        )
+                    }
+                    messages.removeAll { $0.id == message.id }
+                }
+                ChatImageLoader.evictCachedImages(
+                    ownerID: ownerID,
+                    peerID: profile.id,
+                    attachmentIDs: result.removedAttachmentIDs
+                        + message.chatImages.map(\.id)
+                        + message.letterSegments.compactMap(\.id)
+                )
+                append(result.placeholder)
+                return
             }
 
             try await ChatLocalStore.shared.save(

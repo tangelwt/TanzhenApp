@@ -245,6 +245,144 @@ final class ChatMediaTests: XCTestCase {
         XCTAssertEqual(storedRemoteData, remoteData)
     }
 
+    func testBurnAfterReadLetterDecodesAndPreviewHidesBody() throws {
+        let message = try decode(
+            """
+            {
+              "id": "burn-1",
+              "sender_id": 20,
+              "recipient_id": 10,
+              "content": "秘密正文",
+              "created_at": 1700000003000,
+              "kind": "letter",
+              "burnAfterRead": true,
+              "segments": [{"type": "text", "text": "秘密正文"}]
+            }
+            """
+        )
+
+        XCTAssertTrue(message.isBurnAfterRead)
+        XCTAssertFalse(message.isBurnPlaceholder)
+        XCTAssertEqual(message.previewText, L10n.string("一封阅后即焚的信"))
+        XCTAssertFalse(message.previewText.contains("秘密"))
+    }
+
+    func testLegacyMessageHasNoBurnFlag() throws {
+        let message = try decode(
+            """
+            {
+              "id": 9,
+              "sender_id": 10,
+              "recipient_id": 20,
+              "content": "普通信",
+              "created_at": 1700000000000,
+              "kind": "letter",
+              "segments": [{"type": "text", "text": "普通信"}]
+            }
+            """
+        )
+
+        XCTAssertFalse(message.isBurnAfterRead)
+        XCTAssertEqual(message.previewText, "普通信")
+    }
+
+    func testBurnPlaceholderStripsBodyAndSegments() throws {
+        let message = try decode(
+            """
+            {
+              "id": "burn-2",
+              "sender_id": 20,
+              "recipient_id": 10,
+              "content": "秘密正文",
+              "created_at": 1700000003000,
+              "kind": "letter",
+              "burnAfterRead": true,
+              "segments": [
+                {"type": "text", "text": "秘密正文"},
+                {"type": "image", "id": "img-1"},
+                {"type": "voice", "id": "voice-1", "duration_ms": 3000}
+              ]
+            }
+            """
+        )
+
+        let burned = message.burnPlaceholderMessage(.burned, burnedAt: 1_700_000_100_000)
+        XCTAssertEqual(burned.content, "")
+        XCTAssertTrue(burned.letterSegments.isEmpty)
+        XCTAssertTrue(burned.chatImages.isEmpty)
+        XCTAssertNil(burned.voice)
+        XCTAssertTrue(burned.isBurnPlaceholder)
+        XCTAssertEqual(burned.previewText, L10n.string("一封信已经化作灰烬"))
+
+        let sealed = message.burnPlaceholderMessage(.sealed)
+        XCTAssertTrue(sealed.isSealedBurnLetter)
+        XCTAssertFalse(sealed.isBurnPlaceholder)
+        XCTAssertEqual(sealed.content, "")
+        XCTAssertTrue(sealed.letterSegments.isEmpty)
+
+        // 占位落盘再读回，正文不能复活。
+        let roundTripped = try JSONDecoder().decode(
+            ChatMessage.self,
+            from: JSONEncoder().encode(burned)
+        )
+        XCTAssertEqual(roundTripped, burned)
+        XCTAssertEqual(roundTripped.content, "")
+    }
+
+    func testReplaceWithBurnPlaceholderDeletesSegmentMediaFiles() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let store = ChatLocalStore(rootURL: root)
+        let message = ChatMessage(
+            id: "burn-3",
+            senderId: 2,
+            recipientId: 1,
+            content: "秘密正文",
+            createdAt: 1_700_000_000_000,
+            kindRaw: "letter",
+            images: [ChatImageAttachment(id: "img-1")],
+            voice: ChatVoiceAttachment(id: "voice-1", durationMs: 2_000),
+            segments: [
+                ChatLetterSegment(type: "text", text: "秘密正文"),
+                ChatLetterSegment(type: "image", id: "img-1"),
+                ChatLetterSegment(type: "voice", id: "voice-1", durationMs: 2_000),
+            ],
+            burnAfterRead: true
+        )
+        try await store.save(
+            message,
+            ownerID: 1,
+            peerID: 2,
+            media: ["img-1": Data("image".utf8), "voice-1": Data("voice".utf8)]
+        )
+
+        let result = try await store.replaceWithBurnPlaceholder(
+            message,
+            placeholder: .burned,
+            burnedAt: 1_700_000_100_000,
+            ownerID: 1,
+            peerID: 2
+        )
+        XCTAssertEqual(Set(result.removedAttachmentIDs), ["img-1", "voice-1"])
+
+        let stored = try await store.messages(ownerID: 1, peerID: 2)
+        XCTAssertEqual(stored.count, 1)
+        XCTAssertEqual(stored.first?.burnPlaceholder, .burned)
+        XCTAssertEqual(stored.first?.content, "")
+        XCTAssertTrue(stored.first?.letterSegments.isEmpty ?? false)
+
+        for attachmentID in ["img-1", "voice-1"] {
+            do {
+                _ = try await store.mediaData(ownerID: 1, peerID: 2, attachmentID: attachmentID)
+                XCTFail("焚毁后媒体文件应已删除：\(attachmentID)")
+            } catch {
+                // 期望抛错：文件已删。
+            }
+        }
+    }
+
     private func decode(_ json: String) throws -> ChatMessage {
         try JSONDecoder().decode(ChatMessage.self, from: Data(json.utf8))
     }

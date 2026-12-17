@@ -255,8 +255,20 @@ private struct ProtectedChatImage: View {
 }
 
 @MainActor
-private final class ChatImageLoader: ObservableObject {
+final class ChatImageLoader: ObservableObject {
     private static let cache = NSCache<NSString, UIImage>()
+
+    /// 阅后即焚焚毁时清掉内存里的图片缓存，文件删了缓存里也不能留。
+    /// 由主线程的 ChatVM 在焚毁落盘后调用。
+    static func evictCachedImages(
+        ownerID: Int,
+        peerID: Int,
+        attachmentIDs: [String]
+    ) {
+        for attachmentID in attachmentIDs {
+            cache.removeObject(forKey: "\(ownerID)-\(peerID)-\(attachmentID)" as NSString)
+        }
+    }
 
     @Published var image: UIImage?
     @Published var failed = false
@@ -386,9 +398,15 @@ actor ChatLocalStore {
         let mediaDirectory = directory.appendingPathComponent("media", isDirectory: true)
         try createProtectedDirectory(mediaDirectory)
 
+        // 段语音也算语音：以前只认 message.voice，段语音会被写成 .jpg，
+        // 靠 mediaData 两种扩展名都试才播得出来；焚毁删文件时必须两种都清。
+        let voiceIDs = Set(
+            [message.voice?.id].compactMap { $0 }
+                + message.letterSegments.filter(\.isVoice).compactMap(\.id)
+        )
         for (attachmentID, data) in media {
             guard !data.isEmpty, safeIdentifier(attachmentID) else { throw APIError.decoding }
-            let ext = message.voice?.id == attachmentID ? "m4a" : "jpg"
+            let ext = voiceIDs.contains(attachmentID) ? "m4a" : "jpg"
             try data.write(
                 to: mediaDirectory.appendingPathComponent(attachmentID).appendingPathExtension(ext),
                 options: [.atomic, .completeFileProtectionUnlessOpen]
@@ -432,6 +450,10 @@ actor ChatLocalStore {
         return stored.sorted { $0.createdAt < $1.createdAt }
     }
 
+    func message(id: String, ownerID: Int, peerID: Int) throws -> ChatMessage? {
+        try messages(ownerID: ownerID, peerID: peerID).first { $0.id == id }
+    }
+
     func delete(_ message: ChatMessage, ownerID: Int, peerID: Int) throws {
         var stored = try messages(ownerID: ownerID, peerID: peerID)
         stored.removeAll { $0.id == message.id }
@@ -444,14 +466,43 @@ actor ChatLocalStore {
             to: url,
             options: [.atomic, .completeFileProtectionUnlessOpen]
         )
-        for attachmentID in message.chatImages.map(\.id) + [message.voice?.id].compactMap({ $0 }) {
-            try? FileManager.default.removeItem(at: mediaURL(
-                ownerID: ownerID,
-                peerID: peerID,
-                attachmentID: attachmentID,
-                isVoice: message.voice?.id == attachmentID
-            ))
+        // 含慢信段图片/段语音（以前漏删段媒体文件）。
+        removeMedia(attachmentIDs(of: message), ownerID: ownerID, peerID: peerID)
+    }
+
+    /// 阅后即焚焚毁落盘：把存着的这封信替换成灰烬占位（正文/段落清空），
+    /// 并删除它的全部媒体文件（图片、语音、段图片、段语音，两种扩展名都清，
+    /// 兼容段语音曾被写成 .jpg 的旧文件）。返回占位消息与被删的附件 id，
+    /// 调用方据此清图片内存缓存。本机没有这封信时也写入占位，
+    /// 保证历史里留一行、且收件同步能凭占位补发 burn 确认。
+    @discardableResult
+    func replaceWithBurnPlaceholder(
+        _ message: ChatMessage,
+        placeholder: ChatBurnPlaceholder,
+        burnedAt: Double? = nil,
+        ownerID: Int,
+        peerID: Int
+    ) throws -> (placeholder: ChatMessage, removedAttachmentIDs: [String]) {
+        var stored = try messages(ownerID: ownerID, peerID: peerID)
+        let existing = stored.first { $0.id == message.id }
+        // 以本机存着的版本为准收集附件：它才对应磁盘上的文件。
+        let attachments = attachmentIDs(of: existing ?? message)
+        let placeholderMessage = (existing ?? message)
+            .burnPlaceholderMessage(placeholder, burnedAt: burnedAt)
+        if let index = stored.firstIndex(where: { $0.id == message.id }) {
+            stored[index] = placeholderMessage
+        } else {
+            stored.append(placeholderMessage)
+            stored.sort { $0.createdAt < $1.createdAt }
         }
+        let directory = conversationURL(ownerID: ownerID, peerID: peerID)
+        try createProtectedDirectory(directory)
+        try encoder.encode(stored).write(
+            to: messagesURL(ownerID: ownerID, peerID: peerID),
+            options: [.atomic, .completeFileProtectionUnlessOpen]
+        )
+        removeMedia(attachments, ownerID: ownerID, peerID: peerID)
+        return (placeholderMessage, attachments.map(\.id))
     }
 
     func mediaData(ownerID: Int, peerID: Int, attachmentID: String) throws -> Data {
@@ -523,12 +574,16 @@ actor ChatLocalStore {
         peerID: Int
     ) {
         for attachment in attachments {
-            try? FileManager.default.removeItem(at: mediaURL(
-                ownerID: ownerID,
-                peerID: peerID,
-                attachmentID: attachment.id,
-                isVoice: attachment.isVoice
-            ))
+            // 两种扩展名都删：段语音旧文件曾被写成 .jpg，
+            // 焚毁/删除时不能因为扩展名对不上留下残文件。
+            for isVoice in [true, false] {
+                try? FileManager.default.removeItem(at: mediaURL(
+                    ownerID: ownerID,
+                    peerID: peerID,
+                    attachmentID: attachment.id,
+                    isVoice: isVoice
+                ))
+            }
         }
     }
 
@@ -613,6 +668,63 @@ actor ChatInbox {
             let messagePeerID = message.senderId == ownerID ? message.recipientId : message.senderId
             if let peerID, messagePeerID != peerID { continue }
 
+            // 阅后即焚与现有 ack 时序的兼容（重要）：
+            // 普通信落盘后立即 ack，服务端随即删中继副本；
+            // 焚毁信的契约是服务端保留中继副本与段媒体，直到收件方读完
+            // 调用 POST /api/messages/:userId/burn 才删，ack 也会跳过焚毁信。
+            // 所以焚毁信绝不 ack、绝不落盘正文/媒体：本机只存一个密封存根
+            // （id/双方/时间），打开时才把正文与段媒体拉到内存，合上即焚毁。
+            // 代价：未读的焚毁信每次同步都会再出现在 pending 列表里，
+            // 下面凭存根跳过，只保留 burn 补发机会；响应里的正文直接丢弃不渲染。
+            if message.isBurnAfterRead {
+                let stored = try await ChatLocalStore.shared.message(
+                    id: message.id,
+                    ownerID: ownerID,
+                    peerID: messagePeerID
+                )
+                try requireCurrentToken(expectedToken)
+                if let stored, stored.isBurnPlaceholder {
+                    // 本机已是灰烬占位但服务端还有副本，说明上次 burn 确认
+                    // 没发出去（断网等），这次补发。发送方寄出占位不发 burn，
+                    // 焚毁确认只属于收件方。补发失败不阻塞本次同步。
+                    if stored.burnPlaceholder == .burned {
+                        try? await API.shared.burnMessages(
+                            from: messagePeerID,
+                            ids: [message.id]
+                        )
+                        try requireCurrentToken(expectedToken)
+                    }
+                    continue
+                }
+                if message.senderId == ownerID {
+                    // 自己寄出的焚毁信（可能是另一台设备寄的）：
+                    // 发送方无服务端副本，本机只留寄出占位，不留正文。
+                    if stored?.burnPlaceholder != .sent {
+                        _ = try await ChatLocalStore.shared.replaceWithBurnPlaceholder(
+                            message,
+                            placeholder: .sent,
+                            ownerID: ownerID,
+                            peerID: messagePeerID
+                        )
+                        try requireCurrentToken(expectedToken)
+                    }
+                    continue
+                }
+                if stored?.burnPlaceholder != .sealed {
+                    // 新到的焚毁信只存密封存根；若本机存着旧版本落盘的
+                    // 正文（开发期数据），一并替换成存根并删掉媒体文件。
+                    _ = try await ChatLocalStore.shared.replaceWithBurnPlaceholder(
+                        message,
+                        placeholder: .sealed,
+                        ownerID: ownerID,
+                        peerID: messagePeerID
+                    )
+                    try requireCurrentToken(expectedToken)
+                }
+                // 不 ack：等收件方读完离开信件页时 burn 确认。
+                continue
+            }
+
             let alreadyStored = try await ChatLocalStore.shared.contains(
                 messageID: message.id,
                 ownerID: ownerID,
@@ -620,43 +732,58 @@ actor ChatInbox {
             )
             try requireCurrentToken(expectedToken)
             if !alreadyStored {
-                var media: [String: Data] = [:]
-                for image in message.chatImages {
-                    media[image.id] = try await API.shared.messageMediaData(
-                        with: messagePeerID,
-                        attachmentID: image.id
-                    )
-                    try requireCurrentToken(expectedToken)
-                }
-                if let voice = message.voice, media[voice.id] == nil {
-                    media[voice.id] = try await API.shared.messageMediaData(
-                        with: messagePeerID,
-                        attachmentID: voice.id
-                    )
-                    try requireCurrentToken(expectedToken)
-                }
-                // 慢信段落里的图片/语音全部落盘后才回执，服务器副本随之清除。
-                for segment in message.letterSegments where segment.isImage || segment.isVoice {
-                    guard let attachmentID = segment.id, media[attachmentID] == nil else { continue }
-                    media[attachmentID] = try await API.shared.messageMediaData(
-                        with: messagePeerID,
-                        attachmentID: attachmentID
-                    )
-                    try requireCurrentToken(expectedToken)
-                }
-                try requireCurrentToken(expectedToken)
-                try await ChatLocalStore.shared.save(
+                try await downloadAndSave(
                     message,
                     ownerID: ownerID,
                     peerID: messagePeerID,
-                    media: media
+                    expectedToken: expectedToken
                 )
-                try requireCurrentToken(expectedToken)
             }
             try requireCurrentToken(expectedToken)
             try await API.shared.acknowledgeMessages(from: messagePeerID, ids: [message.id])
             try requireCurrentToken(expectedToken)
         }
+    }
+
+    /// 把一封中转消息的全部媒体下载并与正文一起落盘。
+    /// 慢信段落里的图片/语音全部落盘后调用方才回执，服务器副本随之清除。
+    private func downloadAndSave(
+        _ message: ChatMessage,
+        ownerID: Int,
+        peerID: Int,
+        expectedToken: String
+    ) async throws {
+        var media: [String: Data] = [:]
+        for image in message.chatImages {
+            media[image.id] = try await API.shared.messageMediaData(
+                with: peerID,
+                attachmentID: image.id
+            )
+            try requireCurrentToken(expectedToken)
+        }
+        if let voice = message.voice, media[voice.id] == nil {
+            media[voice.id] = try await API.shared.messageMediaData(
+                with: peerID,
+                attachmentID: voice.id
+            )
+            try requireCurrentToken(expectedToken)
+        }
+        for segment in message.letterSegments where segment.isImage || segment.isVoice {
+            guard let attachmentID = segment.id, media[attachmentID] == nil else { continue }
+            media[attachmentID] = try await API.shared.messageMediaData(
+                with: peerID,
+                attachmentID: attachmentID
+            )
+            try requireCurrentToken(expectedToken)
+        }
+        try requireCurrentToken(expectedToken)
+        try await ChatLocalStore.shared.save(
+            message,
+            ownerID: ownerID,
+            peerID: peerID,
+            media: media
+        )
+        try requireCurrentToken(expectedToken)
     }
 
     private func requireCurrentToken(_ expectedToken: String) throws {

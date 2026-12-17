@@ -374,6 +374,31 @@ final class ChatVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 attachmentID: voice.id
             )
             guard loadGeneration == generation else { return }
+            play(data: data, voice: voice, generation: generation)
+        } catch {
+            guard loadGeneration == generation else { return }
+            downloadingID = nil
+            failedID = voice.id
+            stopAudioResources()
+        }
+    }
+
+    /// 阅后即焚信的段语音只在内存里，不落盘：直接用内存数据播放。
+    /// 播放仍需一个临时文件给 AVAudioPlayer，stop 时即删（见 stopAudioResources）。
+    func toggle(voice: ChatVoiceAttachment, data: Data) {
+        if playingID == voice.id {
+            stop()
+            return
+        }
+        stop()
+        let generation = UUID()
+        loadGeneration = generation
+        failedID = nil
+        play(data: data, voice: voice, generation: generation)
+    }
+
+    private func play(data: Data, voice: ChatVoiceAttachment, generation: UUID) {
+        do {
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("tanzhen-playback-\(UUID().uuidString)")
                 .appendingPathExtension("m4a")

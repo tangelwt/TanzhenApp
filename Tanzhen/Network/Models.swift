@@ -827,6 +827,18 @@ struct ChatVoiceAttachment: Codable, Identifiable, Equatable {
     }
 }
 
+/// 阅后即焚信在本机焚毁/寄出后留下的占位种类。只存在本机落盘里，
+/// 服务端不认识这些字段，收到时忽略即可。
+enum ChatBurnPlaceholder: String, Codable {
+    /// 收件方读完焚毁：正文与段媒体已从本机删除。
+    case burned
+    /// 发送方寄出成功：本机不留正文，只留一行寄出占位。
+    case sent
+    /// 收到的未打开焚毁信在本机的密封存根：只有 id/双方/时间，
+    /// 正文与段媒体绝不落盘，打开时才从服务端拉到内存，合上即焚毁。
+    case sealed
+}
+
 /// 同频后的一封消息。没有在线状态、已读状态或未读计数，避免把聊天变成压力来源。
 struct ChatMessage: Codable, Identifiable, Equatable {
     let id: String
@@ -840,6 +852,12 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     let deliveryStateRaw: String?
     let uploadIDs: [String]?
     let segments: [ChatLetterSegment]?
+    /// 阅后即焚标记。服务端契约字段为 burnAfterRead；旧消息没有此字段，按普通信处理。
+    let burnAfterRead: Bool?
+    /// 本机占位种类（burned / sent / sealed），见 ChatBurnPlaceholder；非占位为 nil。
+    let burnPlaceholderRaw: String?
+    /// 收件方焚毁时刻（毫秒），占位行显示日期用；发送方占位用 createdAt。
+    let burnedAt: Double?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -853,6 +871,11 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         case deliveryStateRaw = "delivery_state"
         case uploadIDs = "upload_ids"
         case segments
+        case burnAfterRead
+        // 容错：服务端若按 snake_case 下发也能识别；编码只写 burnAfterRead。
+        case burnAfterReadSnake = "burn_after_read"
+        case burnPlaceholderRaw = "burn_placeholder"
+        case burnedAt = "burned_at"
     }
 
     init(
@@ -866,7 +889,10 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         voice: ChatVoiceAttachment?,
         deliveryStateRaw: String? = nil,
         uploadIDs: [String]? = nil,
-        segments: [ChatLetterSegment]? = nil
+        segments: [ChatLetterSegment]? = nil,
+        burnAfterRead: Bool? = nil,
+        burnPlaceholderRaw: String? = nil,
+        burnedAt: Double? = nil
     ) {
         self.id = id
         self.senderId = senderId
@@ -879,6 +905,9 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         self.deliveryStateRaw = deliveryStateRaw
         self.uploadIDs = uploadIDs
         self.segments = segments
+        self.burnAfterRead = burnAfterRead
+        self.burnPlaceholderRaw = burnPlaceholderRaw
+        self.burnedAt = burnedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -894,6 +923,71 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         deliveryStateRaw = try container.decodeIfPresent(String.self, forKey: .deliveryStateRaw)
         uploadIDs = try container.decodeIfPresent([String].self, forKey: .uploadIDs)
         segments = try container.decodeIfPresent([ChatLetterSegment].self, forKey: .segments)
+        burnAfterRead = try container.decodeIfPresent(Bool.self, forKey: .burnAfterRead)
+            ?? container.decodeIfPresent(Bool.self, forKey: .burnAfterReadSnake)
+        burnPlaceholderRaw = try container.decodeIfPresent(String.self, forKey: .burnPlaceholderRaw)
+        burnedAt = try container.decodeIfPresent(Double.self, forKey: .burnedAt)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(senderId, forKey: .senderId)
+        try container.encode(recipientId, forKey: .recipientId)
+        try container.encode(content, forKey: .content)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(kindRaw, forKey: .kindRaw)
+        try container.encodeIfPresent(images, forKey: .images)
+        try container.encodeIfPresent(voice, forKey: .voice)
+        try container.encodeIfPresent(deliveryStateRaw, forKey: .deliveryStateRaw)
+        try container.encodeIfPresent(uploadIDs, forKey: .uploadIDs)
+        try container.encodeIfPresent(segments, forKey: .segments)
+        try container.encodeIfPresent(burnAfterRead, forKey: .burnAfterRead)
+        try container.encodeIfPresent(burnPlaceholderRaw, forKey: .burnPlaceholderRaw)
+        try container.encodeIfPresent(burnedAt, forKey: .burnedAt)
+    }
+
+    var isBurnAfterRead: Bool { burnAfterRead == true }
+
+    var burnPlaceholder: ChatBurnPlaceholder? {
+        burnPlaceholderRaw.flatMap(ChatBurnPlaceholder.init(rawValue:))
+    }
+
+    /// 焚毁/寄出后的一行灰烬占位（sealed 是未打开的密封存根，不算占位行）。
+    var isBurnPlaceholder: Bool {
+        burnPlaceholder == .burned || burnPlaceholder == .sent
+    }
+
+    var isSealedBurnLetter: Bool { isBurnAfterRead && burnPlaceholder == .sealed }
+
+    /// 焚毁占位显示的日期：收件方为焚毁时刻，发送方为寄出时刻。
+    var burnPlaceholderDate: Date {
+        guard let burnedAt else { return date }
+        return Date(timeIntervalSince1970: burnedAt > 10_000_000_000 ? burnedAt / 1000 : burnedAt)
+    }
+
+    /// 把一封阅后即焚信变成只留灰烬占位的版本：正文、段落、附件引用全部清空，
+    /// 落盘后本机不再有任何可读内容。媒体文件本身由 ChatLocalStore 另行删除。
+    func burnPlaceholderMessage(
+        _ placeholder: ChatBurnPlaceholder,
+        burnedAt: Double? = nil
+    ) -> ChatMessage {
+        ChatMessage(
+            id: id,
+            senderId: senderId,
+            recipientId: recipientId,
+            content: "",
+            createdAt: createdAt,
+            kindRaw: kindRaw,
+            images: [],
+            voice: nil,
+            deliveryStateRaw: nil,
+            uploadIDs: nil,
+            segments: [],
+            burnAfterRead: true,
+            burnPlaceholderRaw: placeholder.rawValue,
+            burnedAt: burnedAt ?? self.burnedAt
+        )
     }
 
     var kind: ChatMessageKind {
@@ -932,11 +1026,24 @@ struct ChatMessage: Codable, Identifiable, Equatable {
             voice: voice,
             deliveryStateRaw: deliveryState?.rawValue,
             uploadIDs: uploadIDs,
-            segments: segments
+            segments: segments,
+            burnAfterRead: burnAfterRead,
+            burnPlaceholderRaw: burnPlaceholderRaw,
+            burnedAt: burnedAt
         )
     }
 
     var previewText: String {
+        // 阅后即焚信在收件箱/列表预览里绝不露正文，打开前只看到标记。
+        if burnPlaceholder == .burned {
+            return L10n.string("一封信已经化作灰烬")
+        }
+        if burnPlaceholder == .sent {
+            return L10n.string("一封阅后即焚的信已经寄出")
+        }
+        if isBurnAfterRead {
+            return L10n.string("一封阅后即焚的信")
+        }
         switch kind {
         case .text:
             return content

@@ -754,6 +754,10 @@ actor API {
 
     func report(message: ChatMessage, from userId: Int, reason: String) async throws {
         guard userId > 0 else { throw APIError.server("这个人不在了") }
+        // 举报会把正文作为证据留存，与阅后即焚的承诺冲突：入口禁用，这里再兜底。
+        guard !message.isBurnAfterRead else {
+            throw APIError.server("阅后即焚的信不能举报，正文不会被留作证据")
+        }
         var body: [String: Any] = [
             "messageId": message.id,
             "kind": message.kind.rawValue,
@@ -1005,10 +1009,13 @@ actor API {
     }
 
     /// 邮件式慢信：segments 顺序即正文顺序，媒体 id 为已上传的 upload id。
+    /// burnAfterRead 为 true 时带 burnAfterRead:true；普通信不带该字段，
+    /// 旧服务端也能照常收信。
     func sendLetterMessage(
         to userId: Int,
         segments: [ChatLetterSegment],
-        clientID: String
+        clientID: String,
+        burnAfterRead: Bool = false
     ) async throws -> ChatMessage {
         guard userId > 0 else { throw APIError.server("这个人不在了") }
         guard !segments.isEmpty, segments.count <= 20 else {
@@ -1025,16 +1032,38 @@ actor API {
                 return ["type": "text", "text": segment.text ?? ""]
             }
         }
+        var body: [String: Any] = [
+            "type": ChatMessageKind.letter.rawValue,
+            "segments": bodySegments,
+            "clientId": clientID,
+        ]
+        if burnAfterRead {
+            body["burnAfterRead"] = true
+        }
         return try await request(
             "/api/messages/\(userId)",
             method: "POST",
-            body: [
-                "type": ChatMessageKind.letter.rawValue,
-                "segments": bodySegments,
-                "clientId": clientID,
-            ],
+            body: body,
             as: SentMessage.self
         ).message
+    }
+
+    /// 收件方读完阅后即焚信、离开信件页后确认焚毁：
+    /// POST /api/messages/:userId/burn（userId 为发送方），
+    /// 服务端删除中继副本与段媒体，幂等。失败时本机已是灰烬占位，
+    /// 下次收件同步看到占位会再补发一次（见 ChatInbox）。
+    func burnMessages(from userId: Int, ids: [String]) async throws {
+        guard userId > 0, !ids.isEmpty,
+              ids.allSatisfy({ id in
+                  !id.isEmpty
+                      && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+              })
+        else { throw APIError.server("消息参数不对") }
+        _ = try await raw(
+            "/api/messages/\(userId)/burn",
+            method: "POST",
+            body: ["messageIds": ids]
+        )
     }
 
     func messageMediaData(with userId: Int, attachmentID: String) async throws -> Data {

@@ -130,11 +130,24 @@ struct MessagesView: View {
             )
 
             VStack(alignment: .leading, spacing: Theme.S.xs) {
-                Text(segment == 1
-                     ? L10n.format("寄给 %@", conversation.profile.displayName)
-                     : conversation.profile.displayName)
-                    .font(Theme.F.name)
-                    .foregroundStyle(Theme.C.text)
+                HStack(spacing: Theme.S.sm) {
+                    Text(segment == 1
+                         ? L10n.format("寄给 %@", conversation.profile.displayName)
+                         : conversation.profile.displayName)
+                        .font(Theme.F.name)
+                        .foregroundStyle(Theme.C.text)
+                    // 未打开的阅后即焚信在收件箱先露标记，预览不露正文
+                    // （previewText 对焚毁信只返回标记文案）。
+                    if let last = conversation.lastMessage,
+                       last.isBurnAfterRead, !last.isBurnPlaceholder {
+                        Label("阅后即焚", systemImage: "flame")
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.accentDeep)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Theme.C.accentSoft, in: Capsule())
+                    }
+                }
 
                 Text(conversation.lastMessage?.previewText ?? "")
                     .font(Theme.F.caption)
