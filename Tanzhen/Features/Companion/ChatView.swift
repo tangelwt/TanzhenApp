@@ -455,6 +455,28 @@ struct ChatView: View {
                     }
                 }
                 .padding(.trailing, 64)
+                // 菜单挂信头，正文长按优先选中复制；阅后即焚仍禁用复制/转发/举报。
+                .contextMenu {
+                    if !message.isBurnAfterRead,
+                       message.kind == .text || message.kind == .letter {
+                        Button("复制", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = message.kind == .letter ? message.letterText : message.content
+                        }
+                    }
+                    if !message.isBurnAfterRead {
+                        Button("转发", systemImage: "arrowshape.turn.up.right") {
+                            forwardingMessage = message
+                        }
+                    }
+                    if !isMine && !message.isBurnAfterRead {
+                        Button("举报这条消息", systemImage: "flag", role: .destructive) {
+                            messagePendingReport = message
+                        }
+                    }
+                    Button("删除", systemImage: "trash", role: .destructive) {
+                        messagePendingDeletion = message
+                    }
+                }
 
                 Text(isMine
                      ? L10n.format("亲爱的 %@：", profile.displayName)
@@ -483,28 +505,6 @@ struct ChatView: View {
             )
             .overlay(alignment: .topTrailing) {
                 letterStamp.padding(.top, 13).padding(.trailing, 17)
-            }
-            .contextMenu {
-                // 阅后即焚信禁用复制、转发与举报（举报会留正文证据）。
-                if !message.isBurnAfterRead,
-                   message.kind == .text || message.kind == .letter {
-                    Button("复制", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.string = message.kind == .letter ? message.letterText : message.content
-                    }
-                }
-                if !message.isBurnAfterRead {
-                    Button("转发", systemImage: "arrowshape.turn.up.right") {
-                        forwardingMessage = message
-                    }
-                }
-                if !isMine && !message.isBurnAfterRead {
-                    Button("举报这条消息", systemImage: "flag", role: .destructive) {
-                        messagePendingReport = message
-                    }
-                }
-                Button("删除", systemImage: "trash", role: .destructive) {
-                    messagePendingDeletion = message
-                }
             }
         }
     }
@@ -1004,6 +1004,7 @@ struct ChatView: View {
                 .lineSpacing(10)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
                 .accessibilityLabel(L10n.format("%@：%@", isMine ? L10n.string("我") : profile.displayName, message.content))
         case .image:
             if message.chatImages.isEmpty {
@@ -1054,6 +1055,7 @@ struct ChatView: View {
                         .font(.system(size: 16.5, design: .serif))
                         .foregroundStyle(Color(hex: 0x453B32))
                         .lineSpacing(10)
+                        .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else if segment.isImage, let imageID = segment.id {

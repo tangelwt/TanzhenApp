@@ -158,6 +158,7 @@ struct PostDetailView: View {
                             .font(Theme.F.bodyLarge)
                             .foregroundStyle(Theme.C.text)
                             .lineSpacing(Theme.bodyLineSpacing)
+                            .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
@@ -416,11 +417,20 @@ struct PostDetailView: View {
                         .lineLimit(1)
                         .fixedSize()
                 }
+                // 举报菜单挂在名字/时间行，正文长按优先选中复制，两者不打架。
+                .contextMenu {
+                    if r.userId != session.me?.id {
+                        Button("举报这条回应", systemImage: "flag", role: .destructive) {
+                            responsePendingReport = r
+                        }
+                    }
+                }
 
                 Text(responseMessage(r))
                     .font(Theme.F.body)
                     .foregroundStyle(Theme.C.text)
                     .lineSpacing(3)
+                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -457,13 +467,6 @@ struct PostDetailView: View {
             }
         }
         .padding(.top, 17)
-        .contextMenu {
-            if r.userId != session.me?.id {
-                Button("举报这条回应", systemImage: "flag", role: .destructive) {
-                    responsePendingReport = r
-                }
-            }
-        }
     }
 
     @ViewBuilder

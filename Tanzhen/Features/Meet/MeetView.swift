@@ -350,6 +350,7 @@ struct GuestEncounterView: View {
                     .font(Theme.F.body)
                     .foregroundStyle(Theme.C.text)
                     .lineSpacing(Theme.bodyLineSpacing)
+                    .textSelection(.enabled)
             }
             ForEach(moment.images ?? []) { image in
                 GuestMomentImage(postID: moment.id, imageID: image.id)
@@ -688,6 +689,7 @@ struct EncounterPostCard: View {
                         .foregroundStyle(Theme.C.text)
                         .lineSpacing(Theme.bodyLineSpacing)
                         .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -1039,6 +1041,7 @@ private struct DailyQuestionHistoryView: View {
                         .font(Theme.F.name)
                         .foregroundStyle(Theme.C.text)
                         .lineSpacing(3)
+                        .textSelection(.enabled)
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1098,6 +1101,7 @@ private struct DailyQuestionHistoryView: View {
                 .font(Theme.F.name)
                 .foregroundStyle(Theme.C.text)
                 .lineSpacing(3)
+                .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             Button { onReply?(fallback.id) } label: {
                 Label("回应", systemImage: "bubble.left").reactionChip(active: false)
@@ -1221,6 +1225,7 @@ private struct GuestDailyQuestionView: View {
                         .font(Theme.F.body)
                         .foregroundStyle(Theme.C.text)
                         .lineSpacing(Theme.bodyLineSpacing)
+                        .textSelection(.enabled)
                     Button { onReply(daily.id) } label: {
                         Label("回应", systemImage: "bubble.left").reactionChip(active: false)
                     }
@@ -1248,6 +1253,7 @@ private struct GuestDailyQuestionView: View {
                                 .font(Theme.F.body)
                                 .foregroundStyle(Theme.C.textSoft)
                                 .lineSpacing(Theme.bodyLineSpacing)
+                                .textSelection(.enabled)
                         }
                     }
                 } else if failed {

@@ -255,6 +255,7 @@ struct PublicProfileView: View {
                     .font(Theme.F.body)
                     .foregroundStyle(Theme.C.textSoft)
                     .lineSpacing(Theme.bodyLineSpacing)
+                    .textSelection(.enabled)
             }
 
             let topics = RecognitionConnectionPoint.topics(in: profile)
@@ -316,6 +317,7 @@ struct PublicProfileView: View {
                         .font(Theme.F.caption)
                         .foregroundStyle(Theme.C.textSoft)
                         .lineSpacing(4)
+                        .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -344,6 +346,7 @@ struct PublicProfileView: View {
                         .foregroundStyle(Theme.C.text)
                         .lineSpacing(Theme.bodyLineSpacing)
                         .lineLimit(4)
+                        .textSelection(.enabled)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
