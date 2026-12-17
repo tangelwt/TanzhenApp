@@ -83,6 +83,11 @@ struct PostDetailView: View {
                 .transition(.opacity)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if source != .records, let detail, detail.post.userId != session.me?.id {
+                replyBar
+            }
+        }
         .navigationTitle(L10n.string(source == .encounter ? "遇见的片刻" : "记录"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -180,7 +185,6 @@ struct PostDetailView: View {
                         respondRow(d).padding(.top, Theme.S.xl)
                     }
 
-                    if showMessageBox { messageBox.padding(.top, Theme.S.md) }
                 }
                 .padding(.top, 11)
                 .padding(.bottom, 1)
@@ -283,53 +287,64 @@ struct PostDetailView: View {
     }
 
     private func respondRow(_ detail: PostDetail) -> some View {
-        HStack(spacing: 24) {
-            respondButton(
-                detail.post.hasViewerUnderstood ? "已理解" : "我理解",
-                detail.post.hasViewerUnderstood ? "heart.fill" : "heart",
-                active: detail.post.hasViewerUnderstood
-            ) {
-                Task { await respond("understand") }
-            }
-            respondButton("谢谢分享", "leaf") { Task { await respond("thanks") } }
-            respondButton("认真回应", "bubble.left", active: showMessageBox) {
-                if showMessageBox && replyingTo == nil {
-                    closeMessageBox()
-                } else {
+        VStack(spacing: 0) {
+            HStack(spacing: 24) {
+                actionButton(
+                    detail.post.hasViewerUnderstood ? "已理解" : "理解",
+                    detail.post.hasViewerUnderstood ? "heart.fill" : "heart",
+                    active: detail.post.hasViewerUnderstood
+                ) {
+                    Task { await respond("understand") }
+                }
+                actionButton("回应", "bubble.left", active: showMessageBox) {
                     openMessageBox(replyingTo: nil)
                 }
-            }
-            Spacer(minLength: 0)
-            if let ownerID = session.me?.id {
-                let saved = SavedMomentsStore.ids(for: ownerID, in: savedMoments).contains(detail.post.id)
-                Button {
-                    savedMoments = SavedMomentsStore.toggling(detail.post.id, for: ownerID, in: savedMoments)
-                } label: {
-                    Label(L10n.string(saved ? "取消收藏片刻" : "收藏片刻"), systemImage: saved ? "bookmark.fill" : "bookmark")
-                        .labelStyle(.iconOnly)
-                        .reactionChip(active: saved)
+                Spacer(minLength: 0)
+                if let ownerID = session.me?.id {
+                    let saved = SavedMomentsStore.ids(for: ownerID, in: savedMoments).contains(detail.post.id)
+                    Button {
+                        savedMoments = SavedMomentsStore.toggling(detail.post.id, for: ownerID, in: savedMoments)
+                    } label: {
+                        Image(systemName: saved ? "bookmark.fill" : "bookmark")
+                            .font(.system(size: 20))
+                            .foregroundStyle(saved ? Theme.C.accent : Color(hex: 0x726A60))
+                            .frame(width: 44, height: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.string(saved ? "取消收藏片刻" : "收藏片刻"))
                 }
-                .buttonStyle(.plain)
             }
+            .frame(height: 54)
+            Divider().overlay(Theme.C.border)
         }
         .disabled(responding)
         .opacity(responding ? 0.55 : 1)
     }
 
-    private func respondButton(
+    private func actionButton(
         _ title: String,
         _ icon: String,
         active: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Label(L10n.string(title), systemImage: icon)
-                .reactionChip(active: active)
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 20))
+                Text(L10n.string(title))
+                    .font(.system(size: 13.5, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundStyle(active ? Theme.C.accent : Color(hex: 0x726A60))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    private var messageBox: some View {
+    private var replyBar: some View {
         VStack(alignment: .leading, spacing: Theme.S.xs) {
             if let replyingTo {
                 HStack(spacing: Theme.S.xs) {
@@ -337,9 +352,7 @@ struct PostDetailView: View {
                         .font(Theme.F.caption)
                         .foregroundStyle(Theme.C.accent)
                     Spacer()
-                    Button {
-                        closeMessageBox()
-                    } label: {
+                    Button { closeMessageBox() } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(Theme.C.textMuted)
                     }
@@ -347,27 +360,27 @@ struct PostDetailView: View {
                     .accessibilityLabel("取消回复")
                 }
             }
-
-            HStack(spacing: Theme.S.sm) {
-                TextField(
-                    L10n.string(replyingTo == nil ? "留一句认真回应给 ta" : "写下对这条回应的回复"),
-                    text: $messageText,
-                    axis: .vertical
-                )
+            HStack(alignment: .bottom, spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "feather")
+                        .font(.system(size: 19))
+                        .foregroundStyle(Color(hex: 0x877E72))
+                    TextField(
+                        L10n.string(replyingTo == nil ? "写下你的回应…" : "写下对这条回应的回复"),
+                        text: $messageText,
+                        axis: .vertical
+                    )
                     .font(.system(size: 15))
                     .lineLimit(1...4)
-                    .padding(.vertical, 11).padding(.horizontal, 16)
-                    .background(Theme.C.fieldSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .stroke(Theme.C.border, lineWidth: 1)
-                    )
                     .disabled(responding)
                     .focused($messageFieldFocused)
+                }
+                .padding(.vertical, 11).padding(.horizontal, 16)
+                .background(Color(hex: 0xF4F0EA))
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 Button { Task { await respond("message") } } label: {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 20, weight: .semibold))
                         .frame(width: 44, height: 44)
                 }
                 .foregroundStyle(.white)
@@ -380,12 +393,12 @@ struct PostDetailView: View {
                 .disabled(responding || messageText.trimmingCharacters(in: .whitespaces).isEmpty)
                 .accessibilityLabel("发送")
             }
-            Text(L10n.string(replyingTo == nil
-                 ? "会显示在这条片刻下；发送后可在 ta 的认识卡邀请同频。"
-                 : "会作为一条公开回应显示，并标明你在回复谁。"))
-                .font(Theme.F.tiny)
-                .foregroundStyle(Theme.C.textMuted)
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 13)
+        .padding(.bottom, 8)
+        .background(Theme.C.bg)
+        .overlay(alignment: .top) { Divider().overlay(Theme.C.border) }
     }
 
     private func responseRow(_ r: Response) -> some View {

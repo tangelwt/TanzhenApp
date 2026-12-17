@@ -9678,6 +9678,17 @@
           }
         }
       }
+    },
+    "写下你的回应…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write a response…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
