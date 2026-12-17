@@ -340,26 +340,58 @@ struct WatercolorEmptyState<Actions: View>: View {
     }
 }
 
-/// 四主页统一标题：左对齐 32pt 衬线大标题 + 右上三颗陶土橙小点（设计稿 Encounter/Companions/Slow letters/Me 同一元素）。
+/// 设计稿标题右上的三片水滴叶（源 SVG viewBox 24，.title-sprig）：
+/// M4 14Q1-1 7 1Q11 2 4 14M8 16Q14 0 19 5Q22 9 8 16M11 19Q25 13 23 19Q22 22 11 19
+/// 三片自左下向右上扇形扩散。按路径实际包围盒（x 3…23.25、y 0.765…20.5）
+/// 等比缩放居中填满给定 rect，尖端不被裁切。
+private struct TitleSprigShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let source = CGRect(x: 3, y: 0.765, width: 20.25, height: 19.735)
+        let scale = min(rect.width / source.width, rect.height / source.height)
+        let origin = CGPoint(
+            x: rect.midX - (source.minX + source.width / 2) * scale,
+            y: rect.midY - (source.minY + source.height / 2) * scale
+        )
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: origin.x + x * scale, y: origin.y + y * scale)
+        }
+
+        var path = Path()
+        // 左片
+        path.move(to: point(4, 14))
+        path.addQuadCurve(to: point(7, 1), control: point(1, -1))
+        path.addQuadCurve(to: point(4, 14), control: point(11, 2))
+        path.closeSubpath()
+        // 中片
+        path.move(to: point(8, 16))
+        path.addQuadCurve(to: point(19, 5), control: point(14, 0))
+        path.addQuadCurve(to: point(8, 16), control: point(22, 9))
+        path.closeSubpath()
+        // 右片
+        path.move(to: point(11, 19))
+        path.addQuadCurve(to: point(23, 19), control: point(25, 13))
+        path.addQuadCurve(to: point(11, 19), control: point(22, 22))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// 四主页统一标题：左对齐 32pt 衬线大标题 + 右上三片陶土橙水滴叶
+/// （设计稿 Encounter/Companions/Slow letters/Me 同一元素）。
+/// 水滴叶约标题字号一半（16pt），贴标题右上角、略微上移。
 struct SlowPageTitle: View {
     let title: String
     var body: some View {
-        HStack(alignment: .top, spacing: 7) {
+        HStack(alignment: .top, spacing: 5) {
             Text(L10n.string(title))
                 .font(.system(size: 32, design: .serif, weight: .medium))
                 .foregroundStyle(Theme.C.text)
                 .accessibilityAddTraits(.isHeader)
-            // 三点：由小到大斜升，落在标题右上（设计稿三点，非树叶）。
-            HStack(alignment: .bottom, spacing: 3.5) {
-                Circle().frame(width: 4.5, height: 4.5)
-                Circle().frame(width: 5.5, height: 5.5)
-                    .offset(y: -3.5)
-                Circle().frame(width: 6.5, height: 6.5)
-                    .offset(y: -7)
-            }
-            .foregroundStyle(Color(hex: 0xD78151))
-            .padding(.top, 9)
-            .accessibilityHidden(true)
+            TitleSprigShape()
+                .fill(Color(hex: 0xD78151))
+                .frame(width: 16, height: 16)
+                .padding(.top, 3)
+                .accessibilityHidden(true)
         }
     }
 }
