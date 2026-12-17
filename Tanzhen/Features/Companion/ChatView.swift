@@ -475,12 +475,7 @@ struct ChatView: View {
                 .padding(.trailing, 64)
                 // 菜单挂信头，正文长按优先选中复制；阅后即焚仍禁用复制/转发/举报。
                 .contextMenu {
-                    if !message.isBurnAfterRead,
-                       message.kind == .text || message.kind == .letter {
-                        Button("复制", systemImage: "doc.on.doc") {
-                            UIPasteboard.general.string = message.kind == .letter ? message.letterText : message.content
-                        }
-                    }
+                    // 复制走正文长按原生选中，不再整段复制。
                     if !message.isBurnAfterRead {
                         Button("转发", systemImage: "arrowshape.turn.up.right") {
                             forwardingMessage = message
@@ -1016,14 +1011,14 @@ struct ChatView: View {
     ) -> some View {
         switch message.kind {
         case .text:
-            Text(message.content)
-                .font(.system(size: 16.5, design: .serif))
-                .foregroundStyle(Color(hex: 0x453B32))
-                .lineSpacing(10)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .accessibilityLabel(L10n.format("%@：%@", isMine ? L10n.string("我") : profile.displayName, message.content))
+            SelectableText(
+                text: message.content,
+                size: 16.5,
+                serif: true,
+                color: Color(hex: 0x453B32),
+                lineSpacing: 10,
+                selectable: !message.isBurnAfterRead
+            )
         case .image:
             if message.chatImages.isEmpty {
                 Text("图片暂时不可用")
@@ -1066,16 +1061,18 @@ struct ChatView: View {
         isMine: Bool,
         onImageTap: @escaping (UIImage) -> Void
     ) -> some View {
+        let selectable = !message.isBurnAfterRead
         VStack(alignment: .leading, spacing: Theme.S.md) {
             ForEach(Array(message.letterSegments.enumerated()), id: \.offset) { _, segment in
                 if segment.isText, let text = segment.text, !text.isEmpty {
-                    Text(text)
-                        .font(.system(size: 16.5, design: .serif))
-                        .foregroundStyle(Color(hex: 0x453B32))
-                        .lineSpacing(10)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    SelectableText(
+                        text: text,
+                        size: 16.5,
+                        serif: true,
+                        color: Color(hex: 0x453B32),
+                        lineSpacing: 10,
+                        selectable: selectable
+                    )
                 } else if segment.isImage, let imageID = segment.id {
                     ChatImagesBubble(
                         ownerID: session.me?.id ?? 0,

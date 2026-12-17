@@ -251,11 +251,7 @@ struct PublicProfileView: View {
             .accessibilityHint(L10n.string("复制探真 ID"))
 
             if let bio = RecognitionConnectionPoint.filled(profile.bio) {
-                Text(bio)
-                    .font(Theme.F.body)
-                    .foregroundStyle(Theme.C.textSoft)
-                    .lineSpacing(Theme.bodyLineSpacing)
-                    .textSelection(.enabled)
+                SelectableText(text: bio, color: Theme.C.textSoft)
             }
 
             let topics = RecognitionConnectionPoint.topics(in: profile)
@@ -313,12 +309,7 @@ struct PublicProfileView: View {
                     Text(L10n.string(title))
                         .font(Theme.F.name)
                         .foregroundStyle(Theme.C.text)
-                    Text(value)
-                        .font(Theme.F.caption)
-                        .foregroundStyle(Theme.C.textSoft)
-                        .lineSpacing(4)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    SelectableText(text: value, size: 13.5, weight: .medium, color: Theme.C.textSoft, lineSpacing: 4)
                 }
             }
             .padding(.top, 16)
@@ -346,7 +337,6 @@ struct PublicProfileView: View {
                         .foregroundStyle(Theme.C.text)
                         .lineSpacing(Theme.bodyLineSpacing)
                         .lineLimit(4)
-                        .textSelection(.enabled)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

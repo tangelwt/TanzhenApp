@@ -471,11 +471,7 @@ struct GuestEncounterView: View {
             }
             .buttonStyle(.plain)
             if !moment.content.isEmpty {
-                Text(moment.content)
-                    .font(Theme.F.body)
-                    .foregroundStyle(Theme.C.text)
-                    .lineSpacing(Theme.bodyLineSpacing)
-                    .textSelection(.enabled)
+                SelectableText(text: moment.content)
             }
             ForEach(moment.images ?? []) { image in
                 GuestMomentImage(postID: moment.id, imageID: image.id)
@@ -945,19 +941,9 @@ struct EncounterPostCard: View {
             .padding(.bottom, 11)
 
             if !post.content.isEmpty {
-                NavigationLink {
-                    detailDestination(focusReply: false)
-                } label: {
-                    Text(post.content)
-                        .font(Theme.F.body)
-                        .foregroundStyle(Theme.C.text)
-                        .lineSpacing(Theme.bodyLineSpacing)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                // 正文不包 NavigationLink：链接手势会吞掉长按选中。
+                // 进详情走回应/查看回应/图片，正文长按原生选中复制。
+                SelectableText(text: post.content)
             }
 
             if let video = post.video {
@@ -1328,12 +1314,7 @@ private struct DailyQuestionHistoryView: View {
                 }
             }
 
-            Text(post.displayQuestion)
-                .font(Theme.F.body)
-                .foregroundStyle(Theme.C.text)
-                .lineSpacing(Theme.bodyLineSpacing)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            SelectableText(text: post.displayQuestion)
 
             if post.bannerImageID != nil {
                 NavigationLink {
@@ -1373,12 +1354,7 @@ private struct DailyQuestionHistoryView: View {
             Text("今天的问题")
                 .font(Theme.F.tiny.weight(.semibold))
                 .foregroundStyle(Theme.C.accentDeep)
-            Text(fallback.displayQuestion)
-                .font(Theme.F.name)
-                .foregroundStyle(Theme.C.text)
-                .lineSpacing(3)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            SelectableText(text: fallback.displayQuestion, size: 16.5, weight: .semibold, lineSpacing: 3)
             Button { onReply?(fallback.id) } label: {
                 Label("回应", systemImage: "bubble.left").reactionChip(active: false)
             }
@@ -1500,11 +1476,7 @@ private struct GuestDailyQuestionView: View {
                     Label("慢客厅 · 每日一问", systemImage: "sunset")
                         .font(Theme.F.caption.weight(.semibold))
                         .foregroundStyle(Theme.C.accentDeep)
-                    Text(daily.content)
-                        .font(Theme.F.body)
-                        .foregroundStyle(Theme.C.text)
-                        .lineSpacing(Theme.bodyLineSpacing)
-                        .textSelection(.enabled)
+                    SelectableText(text: daily.content)
                     Button { onReply(daily.id) } label: {
                         Label("回应", systemImage: "bubble.left").reactionChip(active: false)
                     }
@@ -1528,11 +1500,7 @@ private struct GuestDailyQuestionView: View {
                                     .font(Theme.F.tiny)
                                     .foregroundStyle(Theme.C.textMuted)
                             }
-                            Text(response.message ?? "")
-                                .font(Theme.F.body)
-                                .foregroundStyle(Theme.C.textSoft)
-                                .lineSpacing(Theme.bodyLineSpacing)
-                                .textSelection(.enabled)
+                            SelectableText(text: response.message ?? "", color: Theme.C.textSoft)
                         }
                     }
                 } else if failed {

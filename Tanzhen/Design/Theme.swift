@@ -598,3 +598,75 @@ extension View {
             .tint(Theme.C.terra)
     }
 }
+
+/// 原生可选文字：长按跳出选择、拖动两端把手、中间蓝色高亮、菜单复制，
+/// 与系统备忘录同一套手势。SwiftUI Text 的 textSelection 放在
+/// NavigationLink/Button 里会被点击手势吞掉，所以正文统一走 UITextView。
+struct SelectableText: UIViewRepresentable {
+    let text: String
+    var size: CGFloat = 16
+    var weight: UIFont.Weight = .regular
+    var serif = false
+    var color: Color = Theme.C.text
+    var lineSpacing: CGFloat = Theme.bodyLineSpacing
+    var selectable = true
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.dataDetectorTypes = []
+        view.adjustsFontForContentSizeCategory = true
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        view.isSelectable = selectable
+        if view.text != text || view.attributedText == nil {
+            view.attributedText = attributed
+        }
+        view.accessibilityLabel = text
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? 320
+        let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: ceil(fitted.height))
+    }
+
+    private var attributed: NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = lineSpacing
+        return NSAttributedString(string: text, attributes: [
+            .font: font,
+            .foregroundColor: UIColor(color),
+            .paragraphStyle: paragraph
+        ])
+    }
+
+    private var font: UIFont {
+        let base: UIFont
+        if serif {
+            let descriptor = UIFont.systemFont(ofSize: size, weight: weight)
+                .fontDescriptor.withDesign(.serif)
+            base = descriptor.map { UIFont(descriptor: $0, size: size) }
+                ?? UIFont.systemFont(ofSize: size, weight: weight)
+        } else if Theme.F.usesLatinFonts,
+                  let latin = UIFont(name: "DMSans-9ptRegular", size: size) {
+            if weight == .regular {
+                base = latin
+            } else if let bold = latin.fontDescriptor.withSymbolicTraits(.traitBold) {
+                base = UIFont(descriptor: bold, size: size)
+            } else {
+                base = latin
+            }
+        } else {
+            base = UIFont.systemFont(ofSize: size, weight: weight)
+        }
+        return UIFontMetrics.default.scaledFont(for: base)
+    }
+}

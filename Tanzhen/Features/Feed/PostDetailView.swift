@@ -154,12 +154,7 @@ struct PostDetailView: View {
                     .padding(.bottom, 11)
 
                     if !d.post.content.isEmpty {
-                        Text(d.post.content)
-                            .font(Theme.F.bodyLarge)
-                            .foregroundStyle(Theme.C.text)
-                            .lineSpacing(Theme.bodyLineSpacing)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                        SelectableText(text: d.post.content, size: 16.5)
                     }
 
                     if let video = d.post.video {
@@ -440,13 +435,7 @@ struct PostDetailView: View {
                     }
                 }
 
-                Text(responseMessage(r))
-                    .font(Theme.F.body)
-                    .foregroundStyle(Theme.C.text)
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SelectableText(text: responseMessage(r), lineSpacing: 3)
 
                 HStack(spacing: Theme.S.md) {
                     Button {
