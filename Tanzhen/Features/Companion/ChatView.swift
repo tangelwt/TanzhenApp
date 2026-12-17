@@ -1489,14 +1489,37 @@ struct ChatView: View {
             && letterVoiceCount <= 4
     }
 
-    /// 在当前段落之后插入媒体，并补一个空文字段继续写；焦点落到新空段。
+    private func isEmptyTextBlock(_ block: LetterDraftBlock) -> Bool {
+        guard let text = block.text else { return false }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 在当前段落处插入媒体，焦点落到媒体后的空文字段继续写。
+    /// 空段一律复用、不新补：当前段是空的就把媒体插到它前面（空段顺延
+    /// 为续写段）；下一段已是空文字段就直接用它。否则每次插入都新补
+    /// 一个空段，删除媒体后空段不回收，「慢慢写…」占位会一段段往下叠，
+    /// 录音也回不到删除留下的空白处。
     private func insertLetterBlock(_ block: LetterDraftBlock) {
-        let continuation = LetterDraftBlock(text: "")
+        let continuation: LetterDraftBlock
         if let focusedLetterBlockID,
            let index = letterBlocks.firstIndex(where: { $0.id == focusedLetterBlockID }) {
-            letterBlocks.insert(block, at: index + 1)
-            letterBlocks.insert(continuation, at: index + 2)
+            if isEmptyTextBlock(letterBlocks[index]) {
+                letterBlocks.insert(block, at: index)
+                continuation = letterBlocks[index + 1]
+            } else {
+                letterBlocks.insert(block, at: index + 1)
+                if index + 2 < letterBlocks.count, isEmptyTextBlock(letterBlocks[index + 2]) {
+                    continuation = letterBlocks[index + 2]
+                } else {
+                    continuation = LetterDraftBlock(text: "")
+                    letterBlocks.insert(continuation, at: index + 2)
+                }
+            }
+        } else if let last = letterBlocks.last, isEmptyTextBlock(last) {
+            letterBlocks.insert(block, at: letterBlocks.count - 1)
+            continuation = last
         } else {
+            continuation = LetterDraftBlock(text: "")
             letterBlocks.append(block)
             letterBlocks.append(continuation)
         }
@@ -1509,14 +1532,30 @@ struct ChatView: View {
         guard let index = letterBlocks.firstIndex(where: { $0.id == id }) else { return }
         let wasEditing = letterBlockFocused != nil
         letterBlocks.remove(at: index)
+        // 合并相邻空文字段：插入媒体时补的续写空段在媒体删掉后会和
+        // 前一段空文字相邻，不合并就会留下一排「慢慢写…」占位，
+        // 且下一次插入落在更下面。合并后只留删除处一个空段，
+        // 再次插入正好回到这片空白。被合并掉的段 id 映射到保留段，
+        // 焦点引用不失效。
+        var normalized: [LetterDraftBlock] = []
+        var mergedInto: [UUID: UUID] = [:]
+        for block in letterBlocks {
+            if isEmptyTextBlock(block), let kept = normalized.last, isEmptyTextBlock(kept) {
+                mergedInto[block.id] = kept.id
+            } else {
+                normalized.append(block)
+            }
+        }
+        letterBlocks = normalized
         if letterBlocks.isEmpty { letterBlocks = [LetterDraftBlock(text: "")] }
         // 焦点恢复到删除位置相邻的文字段（优先前一段），并清理失效引用，
         // 保证删图后每一段文字都能正常点选编辑。
         let neighbor = letterBlocks[..<min(index, letterBlocks.count)].last(where: { $0.text != nil })
             ?? letterBlocks.first(where: { $0.text != nil })
-        focusedLetterBlockID = neighbor?.id
-        if wasEditing, let neighbor {
-            DispatchQueue.main.async { letterBlockFocused = neighbor.id }
+        let neighborID = neighbor.map { mergedInto[$0.id] ?? $0.id }
+        focusedLetterBlockID = neighborID
+        if wasEditing, let neighborID {
+            DispatchQueue.main.async { letterBlockFocused = neighborID }
         } else if letterBlockFocused == id {
             letterBlockFocused = nil
         }
