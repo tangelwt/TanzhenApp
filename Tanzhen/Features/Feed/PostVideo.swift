@@ -1,5 +1,5 @@
 import AVFoundation
-import Combine
+import AVKit
 import CoreTransferable
 import PhotosUI
 import SwiftUI
@@ -176,55 +176,35 @@ enum PostVideoPreparer {
 }
 
 /// 遇见卡片 / 详情里的视频。
+/// 设计稿 .moment-media：列表里统一长方形裁切（350×193，详情 350×219），
+/// 点开后用苹果原生播放器全屏按原规格播放。
 /// 刻意不做：自动播放、自动连播、播放数、点赞数。
-/// 只有用户轻点才播放（此时才有声音），播完停在封面，不跳下一条。
 struct PostVideoView: View {
     let postID: Int
     let video: PostVideo
+    var expanded = false
 
-    @State private var player: AVPlayer?
-    @State private var isPlaying = false
-    @State private var hasStarted = false
     @State private var poster: UIImage?
-    @State private var loadFailed = false
-
-    private var aspectRatio: CGFloat {
-        guard let width = video.width, let height = video.height, width > 0, height > 0 else {
-            return 16.0 / 9.0
-        }
-        // 卡片里限制高宽比，竖屏视频不把整屏占满；播放层以填充方式裁切。
-        return min(max(CGFloat(width) / CGFloat(height), 0.8), 16.0 / 9.0)
-    }
+    @State private var showingPlayer = false
 
     var body: some View {
         ZStack {
             Theme.C.surfaceMuted
 
-            if let poster, !hasStarted {
-                Image(uiImage: poster)
-                    .resizable()
-                    .scaledToFill()
-            }
-
-            if let player {
-                PlayerLayerView(player: player)
-                    .opacity(hasStarted ? 1 : 0)
-            }
-
-            if loadFailed {
-                VStack(spacing: Theme.S.sm) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.system(size: 20))
-                    Text("视频暂时打不开，轻点重试")
-                        .font(Theme.F.caption)
+            if let poster {
+                GeometryReader { proxy in
+                    Image(uiImage: poster)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
                 }
-                .foregroundStyle(Theme.C.textMuted)
-            } else if !isPlaying {
-                Image(systemName: "play.circle.fill")
-                    .font(.system(size: 52))
-                    .foregroundStyle(.white.opacity(0.92), Color.black.opacity(0.25))
-                    .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
             }
+
+            Image(systemName: "play.circle.fill")
+                .font(.system(size: 52))
+                .foregroundStyle(.white.opacity(0.92), Color.black.opacity(0.25))
+                .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
 
             VStack {
                 HStack {
@@ -238,7 +218,7 @@ struct PostVideoView: View {
                     Spacer()
                 }
                 Spacer()
-                if !isPlaying, let durationMs = video.durationMs, durationMs > 0 {
+                if let durationMs = video.durationMs, durationMs > 0 {
                     HStack {
                         Spacer()
                         Text(PostVideoLimits.durationText(seconds: Double(durationMs) / 1_000))
@@ -253,35 +233,17 @@ struct PostVideoView: View {
             }
             .padding(Theme.S.sm)
         }
-        .aspectRatio(aspectRatio, contentMode: .fit)
+        .aspectRatio(350.0 / (expanded ? 219.0 : 193.0), contentMode: .fit)
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
         .contentShape(Rectangle())
-        .onTapGesture { togglePlayback() }
+        .onTapGesture { showingPlayer = true }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.string(isPlaying ? "暂停视频" : "播放视频"))
+        .accessibilityLabel("播放视频")
         .accessibilityAddTraits(.isButton)
         .task(id: video.id) { await loadPoster() }
-        .onReceive(
-            player?.publisher(for: \.timeControlStatus).eraseToAnyPublisher()
-                ?? Just(AVPlayer.TimeControlStatus.paused).eraseToAnyPublisher()
-        ) { status in
-            if status == .playing { hasStarted = true }
-        }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: .AVPlayerItemDidPlayToEndTime,
-                object: player?.currentItem
-            )
-        ) { _ in
-            // 播完就停下，回到封面；不连播下一条。
-            isPlaying = false
-            hasStarted = false
-            player?.seek(to: .zero)
-        }
-        .onDisappear {
-            player?.pause()
-            isPlaying = false
+        .fullScreenCover(isPresented: $showingPlayer) {
+            PostVideoPlayerScreen(postID: postID, video: video)
         }
     }
 
@@ -291,63 +253,64 @@ struct PostVideoView: View {
               !Task.isCancelled else { return }
         poster = UIImage(data: data)
     }
+}
 
-    private func togglePlayback() {
-        if isPlaying {
-            player?.pause()
-            isPlaying = false
+/// 苹果原生播放器全屏页：原规格、系统控制条，播完停住不连播。
+private struct PostVideoPlayerScreen: View {
+    let postID: Int
+    let video: PostVideo
+    @Environment(\.dismiss) private var dismiss
+    @State private var player: AVPlayer?
+    @State private var failed = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let player {
+                VideoPlayer(player: player)
+                    .ignoresSafeArea()
+            } else if failed {
+                VStack(spacing: Theme.S.md) {
+                    Text("视频暂时打不开")
+                        .font(Theme.F.body)
+                        .foregroundStyle(.white)
+                    Button("重试") { Task { await prepare() } }
+                        .buttonStyle(OutlineButtonStyle())
+                }
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 32))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+            .padding(24)
+            .accessibilityLabel("关闭")
+        }
+        .task { await prepare() }
+        .onDisappear { player?.pause() }
+    }
+
+    private func prepare() async {
+        failed = false
+        guard let media = await API.shared.postVideoPlayback(postID: postID, videoID: video.id) else {
+            failed = true
             return
         }
-        Task { await play() }
-    }
-
-    private func play() async {
-        loadFailed = false
-        if player == nil {
-            guard let media = await API.shared.postVideoPlayback(postID: postID, videoID: video.id) else {
-                loadFailed = true
-                return
-            }
-            var options: [String: Any] = [:]
-            if let authorization = media.authorization {
-                options[AVURLAssetHTTPHeaderFieldsKey] = ["Authorization": authorization]
-            }
-            let asset = AVURLAsset(url: media.url, options: options)
-            let item = AVPlayerItem(asset: asset)
-            let newPlayer = AVPlayer(playerItem: item)
-            newPlayer.actionAtItemEnd = .pause
-            player = newPlayer
+        var options: [String: Any] = [:]
+        if let authorization = media.authorization {
+            options[AVURLAssetHTTPHeaderFieldsKey] = ["Authorization": authorization]
         }
-        // 声音只在用户主动轻点后开启。
+        let item = AVPlayerItem(asset: AVURLAsset(url: media.url, options: options))
+        let newPlayer = AVPlayer(playerItem: item)
+        newPlayer.actionAtItemEnd = .pause
+        player = newPlayer
+        // 声音只在用户主动点开后开启。
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
-        player?.play()
-        isPlaying = true
-    }
-}
-
-private struct PlayerLayerView: UIViewRepresentable {
-    let player: AVPlayer
-
-    func makeUIView(context: Context) -> PlayerLayerUIView {
-        let view = PlayerLayerUIView()
-        view.player = player
-        return view
-    }
-
-    func updateUIView(_ uiView: PlayerLayerUIView, context: Context) {
-        uiView.player = player
-    }
-}
-
-private final class PlayerLayerUIView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-
-    var player: AVPlayer? {
-        get { (layer as? AVPlayerLayer)?.player }
-        set {
-            (layer as? AVPlayerLayer)?.player = newValue
-            (layer as? AVPlayerLayer)?.videoGravity = .resizeAspectFill
-        }
+        newPlayer.play()
     }
 }

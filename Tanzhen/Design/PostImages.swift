@@ -5,12 +5,14 @@ import UIKit
 struct PostImagesView: View {
     let postID: Int
     let images: [PostImage]
+    /// 详情页设计稿 .expanded .moment-media 高 219，列表里 193；宽按 350 稿面换算比例。
+    var expanded = false
     @State private var selectedImage: FullScreenImage?
 
     var body: some View {
         Group {
             if images.count == 1, let image = images.first {
-                ProtectedPostImage(postID: postID, imageID: image.id, layout: .single) { image in
+                ProtectedPostImage(postID: postID, imageID: image.id, layout: .single, expanded: expanded) { image in
                     selectedImage = FullScreenImage(image: image)
                 }
                     .frame(maxWidth: .infinity)
@@ -28,7 +30,7 @@ struct PostImagesView: View {
                             selectedImage = FullScreenImage(image: image)
                         }
                             .frame(maxWidth: .infinity)
-                            .aspectRatio(1, contentMode: .fit)
+                            .aspectRatio(350.0 / 260.0, contentMode: .fit)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.R.button))
                     }
                 }
@@ -49,14 +51,31 @@ private struct FullScreenImage: Identifiable {
 private struct FullScreenPostImage: View {
     let image: UIImage
     @Environment(\.dismiss) private var dismiss
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+            // 苹果原生相册式显示：原规格完整呈现，可双指缩放、双击还原。
             Image(uiImage: image)
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .scaleEffect(scale)
+                .gesture(
+                    MagnificationGesture()
+                        .onChanged { value in
+                            scale = min(max(lastScale * value, 1), 5)
+                        }
+                        .onEnded { _ in lastScale = scale }
+                )
+                .onTapGesture(count: 2) {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        scale = scale > 1 ? 1 : 2
+                        lastScale = scale
+                    }
+                }
         }
         .overlay(alignment: .topTrailing) {
             Button { dismiss() } label: {
@@ -77,18 +96,22 @@ private struct ProtectedPostImage: View {
 
     @StateObject private var loader: PostImageLoader
     private let layout: Layout
+    private let expanded: Bool
     private let onTap: (UIImage) -> Void
 
-    init(postID: Int, imageID: Int, layout: Layout, onTap: @escaping (UIImage) -> Void) {
+    init(postID: Int, imageID: Int, layout: Layout, expanded: Bool = false, onTap: @escaping (UIImage) -> Void) {
         _loader = StateObject(wrappedValue: PostImageLoader(postID: postID, imageID: imageID))
         self.layout = layout
+        self.expanded = expanded
         self.onTap = onTap
     }
 
     var body: some View {
         if layout == .single {
+            // 设计稿 .moment-media：统一长方形裁切（350×193，详情 350×219），
+            // 不按原图比例撑高列表；点开全屏才是原规格。
             singleContent
-                .aspectRatio(imageAspectRatio, contentMode: .fit)
+                .aspectRatio(350.0 / (expanded ? 219.0 : 193.0), contentMode: .fit)
         } else {
             GeometryReader { proxy in
                 gridContent(size: proxy.size)
@@ -96,19 +119,18 @@ private struct ProtectedPostImage: View {
         }
     }
 
-    private var imageAspectRatio: CGFloat {
-        guard let image = loader.image, image.size.height > 0 else { return 4 / 3 }
-        return image.size.width / image.size.height
-    }
 
     private var singleContent: some View {
         ZStack {
             Theme.C.accentSoft
             if let image = loader.image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                GeometryReader { proxy in
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                }
             } else if loader.failed {
                 Image(systemName: "photo")
                     .foregroundStyle(Theme.C.textMuted)

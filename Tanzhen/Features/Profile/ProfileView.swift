@@ -146,11 +146,6 @@ struct ProfileView: View {
                     dangerCard
                         .padding(.top, Theme.S.md)
                     brandFooter
-
-                    Text("苏ICP备2026026725号-1")
-                        .font(Theme.F.tiny)
-                        .foregroundStyle(Theme.C.textMuted)
-                        .frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, Theme.S.screenH)
                 .padding(.top, 4)

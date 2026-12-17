@@ -49,6 +49,7 @@ struct PostDetailView: View {
     @State private var activeLoadKey = ""
     @State private var loadGeneration = 0
     @FocusState private var messageFieldFocused: Bool
+    @AppStorage(SavedMomentsStore.storageKey) private var savedMoments = Data()
 
     var body: some View {
         ZStack {
@@ -156,12 +157,12 @@ struct PostDetailView: View {
                     }
 
                     if let video = d.post.video {
-                        PostVideoView(postID: d.post.id, video: video)
+                        PostVideoView(postID: d.post.id, video: video, expanded: true)
                             .padding(.top, Theme.S.md)
                     }
 
                     if !d.post.postImages.isEmpty {
-                        PostImagesView(postID: d.post.id, images: d.post.postImages)
+                        PostImagesView(postID: d.post.id, images: d.post.postImages, expanded: true)
                             .padding(.top, 13)
                     }
 
@@ -220,11 +221,9 @@ struct PostDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
+                    // 设计稿 .reply：回复之间不加中间间隔线，靠留白分开。
                     ForEach(writtenResponses) { response in
                         responseRow(response)
-                        if response.id != writtenResponses.last?.id {
-                            Divider().background(Theme.C.borderSoft)
-                        }
                     }
                 }
             }
@@ -284,7 +283,7 @@ struct PostDetailView: View {
     }
 
     private func respondRow(_ detail: PostDetail) -> some View {
-        FlowRow(spacing: 24) {
+        HStack(spacing: 24) {
             respondButton(
                 detail.post.hasViewerUnderstood ? "已理解" : "我理解",
                 detail.post.hasViewerUnderstood ? "heart.fill" : "heart",
@@ -299,6 +298,18 @@ struct PostDetailView: View {
                 } else {
                     openMessageBox(replyingTo: nil)
                 }
+            }
+            Spacer(minLength: 0)
+            if let ownerID = session.me?.id {
+                let saved = SavedMomentsStore.ids(for: ownerID, in: savedMoments).contains(detail.post.id)
+                Button {
+                    savedMoments = SavedMomentsStore.toggling(detail.post.id, for: ownerID, in: savedMoments)
+                } label: {
+                    Label(L10n.string(saved ? "取消收藏片刻" : "收藏片刻"), systemImage: saved ? "bookmark.fill" : "bookmark")
+                        .labelStyle(.iconOnly)
+                        .reactionChip(active: saved)
+                }
+                .buttonStyle(.plain)
             }
         }
         .disabled(responding)
@@ -378,31 +389,27 @@ struct PostDetailView: View {
     }
 
     private func responseRow(_ r: Response) -> some View {
+        // 设计稿 .reply：头像 37，名字与时间一行，正文在名字下方，不加间隔线。
         HStack(alignment: .top, spacing: 12) {
             responseAvatar(r)
 
             VStack(alignment: .leading, spacing: Theme.S.xs) {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.S.sm) {
                     responseAuthorName(r)
-
-                    Text("：")
-                        .font(Theme.F.caption)
-                        .foregroundStyle(Theme.C.text)
-
-                    Text(responseMessage(r))
-                        .font(Theme.F.caption)
-                        .foregroundStyle(Theme.C.text)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-
                     Spacer(minLength: Theme.S.sm)
-
                     Text(RelativeTime.of(r.date))
                         .font(Theme.F.tiny)
                         .foregroundStyle(Theme.C.textMuted)
                         .lineLimit(1)
                         .fixedSize()
                 }
+
+                Text(responseMessage(r))
+                    .font(Theme.F.body)
+                    .foregroundStyle(Theme.C.text)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 HStack(spacing: Theme.S.md) {
                     Button {
@@ -452,12 +459,12 @@ struct PostDetailView: View {
             NavigationLink {
                 PublicProfileView(publicId: publicID, requestSource: .encounter)
             } label: {
-                ProfileAvatar(userID: response.userId, avatarID: response.authorAvatarId, size: 28)
+                ProfileAvatar(userID: response.userId, avatarID: response.authorAvatarId, size: 37)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.format("查看 %@ 的认识卡", response.authorDisplayName))
         } else {
-            ProfileAvatar(userID: response.userId, avatarID: response.authorAvatarId, size: 28)
+            ProfileAvatar(userID: response.userId, avatarID: response.authorAvatarId, size: 37)
         }
     }
 

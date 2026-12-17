@@ -265,6 +265,107 @@ struct WatercolorEmptyState<Actions: View>: View {
     }
 }
 
+/// 设计稿 .subnav：16.5pt 文字页签 + 陶土橙手绘感下划线，高 48、间距 24。
+struct SlowSubnav: View {
+    let titles: [String]
+    @Binding var selection: Int
+
+    var body: some View {
+        HStack(spacing: 24) {
+            ForEach(titles.indices, id: \.self) { index in
+                Button {
+                    selection = index
+                } label: {
+                    Text(L10n.string(titles[index]))
+                        .font(Theme.F.name.weight(selection == index ? .semibold : .regular))
+                        .foregroundStyle(selection == index ? Color(hex: 0x332B25) : Color(hex: 0x847E76))
+                        .frame(minHeight: 48)
+                        .overlay(alignment: .bottom) {
+                            if selection == index {
+                                Capsule()
+                                    .fill(Color(hex: 0xD2734A))
+                                    .frame(height: 3)
+                                    .padding(.horizontal, 2)
+                                    .rotationEffect(.degrees(-2))
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == index ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: 48)
+    }
+}
+
+/// 设计稿 .friends-banner / .mail-banner：143 高水彩大图 + 左侧衬线字。
+/// 图缓慢漂移，像水彩在呼吸；开启「减弱动态效果」时静止。
+struct WatercolorBanner: View {
+    let artwork: String
+    let title: LocalizedStringKey
+    var subtitle: LocalizedStringKey?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drifting = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(.title2, design: .serif, weight: .semibold))
+                .foregroundStyle(Color(hex: 0x443222))
+                .fixedSize(horizontal: false, vertical: true)
+            if let subtitle {
+                Text(subtitle)
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Color(hex: 0x665F56))
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity, minHeight: 143, alignment: .topLeading)
+        .background {
+            GeometryReader { proxy in
+                Image(artwork)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .scaleEffect(drifting && !reduceMotion ? 1.06 : 1.0)
+                    .offset(x: drifting && !reduceMotion ? -6 : 0)
+                    .clipped()
+                    .overlay {
+                        LinearGradient(
+                            colors: [Color(hex: 0xFFF1DC).opacity(0.75), Color.clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    }
+                    .accessibilityHidden(true)
+            }
+            .background(Color(hex: 0xFAE8CC))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.R.card, style: .continuous))
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 7).repeatForever(autoreverses: true)) {
+                drifting = true
+            }
+        }
+    }
+}
+
+/// 明确的横向分割线。Divider 在某些容器里会按竖向排布，
+/// 帖子流里统一用它，避免出现竖线。
+struct PostRule: View {
+    var body: some View {
+        Rectangle()
+            .fill(Theme.C.border)
+            .frame(height: 1)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+    }
+}
+
 // MARK: - 便捷构造
 
 extension Color {

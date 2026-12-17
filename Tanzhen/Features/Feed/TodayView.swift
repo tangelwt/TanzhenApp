@@ -184,6 +184,11 @@ struct PostCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
+            if let video = post.video {
+                PostVideoView(postID: post.id, video: video)
+                    .padding(.top, 13)
+            }
+
             if !post.postImages.isEmpty {
                 PostImagesView(postID: post.id, images: post.postImages)
                     .padding(.top, 13)
@@ -201,7 +206,7 @@ struct PostCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 19)
         .padding(.bottom, 6)
-        .overlay(alignment: .bottom) { Divider().overlay(Theme.C.border) }
+        .overlay(alignment: .bottom) { PostRule() }
         .contentShape(Rectangle())
     }
 }

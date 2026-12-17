@@ -9,7 +9,7 @@ struct ComposeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var mood: String?
-    @State private var visibility: Visibility = .private
+    @State private var visibility: Visibility = .public
     @State private var guestVisible = false
     @State private var busy = false
     @State private var error: String?
@@ -162,7 +162,7 @@ struct ComposeView: View {
                             .font(Theme.F.caption)
                             .foregroundStyle(Theme.C.textMuted)
                         FlowRow(spacing: Theme.S.sm) {
-                            ForEach([Visibility.private, .public, .companions]) { v in
+                            ForEach([Visibility.public, .companions, .private]) { v in
                                 Button {
                                     visibility = v
                                     if v != .public { guestVisible = false }

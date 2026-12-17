@@ -14,6 +14,8 @@ struct MeetView: View {
     @State private var composing = false
     @State private var resumedReply: GuestReplyHandoff?
     @State private var currentDay = Date()
+    /// 0 = 广场（公开片刻），1 = 好友空间（仅同频好友可见的片刻）。
+    @State private var segment = 0
 
     var body: some View {
         NavigationStack {
@@ -24,6 +26,8 @@ struct MeetView: View {
                             .padding(.top, Theme.S.sm)
                     } else {
                         SlowQuestionBanner()
+                        SlowSubnav(titles: ["广场", "好友空间"], selection: $segment)
+                            .padding(.top, 14)
                         momentPool
                         if needsIntroductionCard {
                             introductionPrompt
@@ -102,27 +106,27 @@ struct MeetView: View {
 
     @ViewBuilder
     private var momentPool: some View {
-        if vm.loading && visibleTimelinePosts.isEmpty && !vm.hasSnapshot {
+        if vm.loading && currentPosts.isEmpty && !vm.hasSnapshot {
             ProgressView()
                 .frame(maxWidth: .infinity)
                 .padding(.top, Theme.S.huge)
-        } else if let error = vm.poolError, visibleTimelinePosts.isEmpty, !vm.hasSnapshot {
+        } else if let error = currentError, currentPosts.isEmpty, !vm.hasSnapshot {
             loadError(error)
-        } else if visibleTimelinePosts.isEmpty {
+        } else if currentPosts.isEmpty {
             emptyState
-            if let error = vm.poolError {
+            if let error = currentError {
                 refreshError(error)
             }
         } else {
-            ForEach(visibleTimelinePosts) { post in
+            ForEach(currentPosts) { post in
                 timelinePost(post)
             }
 
-            if let error = vm.poolError {
+            if let error = currentError {
                 refreshError(error)
             }
 
-            Text("今天先读到这里。这里没有热榜，也不需要一直往下刷。")
+            Text(segment == 1 ? "好友空间先读到这里。慢慢来，不用一直往下刷。" : "今天先读到这里。这里没有热榜，也不需要一直往下刷。")
                 .font(Theme.F.caption)
                 .foregroundStyle(Theme.C.textMuted)
                 .frame(maxWidth: .infinity)
@@ -205,16 +209,23 @@ struct MeetView: View {
         await vm.load(ownerID: ownerID)
     }
 
-    private var visibleTimelinePosts: [Post] {
-        vm.timelinePosts.filter { !session.locallyBlockedUserIDs.contains($0.userId) }
+    private var currentPosts: [Post] {
+        let source = segment == 1 ? vm.friendPosts : vm.timelinePosts
+        return source.filter { !session.locallyBlockedUserIDs.contains($0.userId) }
+    }
+
+    private var currentError: String? {
+        segment == 1 ? vm.friendError : vm.poolError
     }
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: Theme.S.sm) {
-            Text("这里暂时很安静。")
+            Text(segment == 1 ? "好友空间还很安静。" : "这里暂时很安静。")
                 .font(Theme.F.body)
                 .foregroundStyle(Theme.C.text)
-            Text("不是每一刻都需要被立刻看见。晚一点再来，或先写下属于你的这一刻。")
+            Text(segment == 1
+                 ? "同频好友写给彼此看的片刻会出现在这里。先去广场遇见一个人，或写一段只给同频好友看的话。"
+                 : "不是每一刻都需要被立刻看见。晚一点再来，或先写下属于你的这一刻。")
                 .font(Theme.F.caption)
                 .foregroundStyle(Theme.C.textMuted)
                 .lineSpacing(4)
@@ -338,7 +349,7 @@ struct GuestEncounterView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 19)
         .padding(.bottom, 6)
-        .overlay(alignment: .bottom) { Divider().overlay(Theme.C.border) }
+        .overlay(alignment: .bottom) { PostRule() }
     }
 
     private func load() async {
@@ -407,9 +418,13 @@ private struct GuestMomentImage: View {
     var body: some View {
         Group {
             if let image {
+                // 设计稿 .moment-media：统一长方形裁切，点开看原规格。
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFit()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(350.0 / 193.0, contentMode: .fit)
+                    .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: Theme.R.button))
                     .accessibilityLabel("片刻图片")
             }
@@ -458,7 +473,7 @@ struct EncounterPostCard: View {
         VStack(alignment: .leading, spacing: 0) {
             preview
 
-            FlowRow(spacing: 24) {
+            HStack(spacing: 24) {
                 Button {
                     Task { await understand() }
                 } label: {
@@ -481,6 +496,8 @@ struct EncounterPostCard: View {
                         .reactionChip(active: responseCount > 0)
                 }
                 .buttonStyle(.plain)
+
+                Spacer(minLength: 0)
 
                 if !isOwn, let ownerID = session.me?.id {
                     let saved = SavedMomentsStore.ids(for: ownerID, in: savedMoments).contains(post.id)
@@ -539,7 +556,7 @@ struct EncounterPostCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 19)
         .padding(.bottom, 6)
-        .overlay(alignment: .bottom) { Divider().overlay(Theme.C.border) }
+        .overlay(alignment: .bottom) { PostRule() }
         .onChange(of: post.actualReactionCount) { _, count in
             reactionCount = count
         }
@@ -762,10 +779,12 @@ enum EncounterPostPool {
 @MainActor
 private final class EncounterVM: ObservableObject {
     @Published var posts: [Post] = []
+    @Published var companionPosts: [Post] = []
     @Published var ownPosts: [Post] = []
     @Published var loading = false
     @Published var error: String?
     @Published var ownPostsError: String?
+    @Published var companionError: String?
     @Published private(set) var hasSnapshot = false
     private var activeOwnerID: Int?
     private var didLoadSnapshot = false
@@ -776,6 +795,21 @@ private final class EncounterVM: ObservableObject {
 
     var poolError: String? {
         error ?? ownPostsError
+    }
+
+    /// 好友空间：同频好友发的仅同频可见帖 + 自己发的同类帖，去重后按时间排。
+    var friendPosts: [Post] {
+        var merged = Dictionary(uniqueKeysWithValues: companionPosts.map { ($0.id, $0) })
+        for post in ownPosts where post.visibility == .companions {
+            merged[post.id] = post
+        }
+        return merged.values.sorted {
+            $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.id > $1.id
+        }
+    }
+
+    var friendError: String? {
+        companionError ?? ownPostsError
     }
 
     func isOwn(_ post: Post) -> Bool {
@@ -791,6 +825,7 @@ private final class EncounterVM: ObservableObject {
             didLoadSnapshot = false
             hasSnapshot = false
             posts = []
+            companionPosts = []
             ownPosts = []
         }
 
@@ -827,6 +862,7 @@ private final class EncounterVM: ObservableObject {
 
         async let encounterRequest = API.shared.encounters()
         async let ownPostsRequest = API.shared.posts(scope: .mine)
+        async let companionRequest = API.shared.companionFeed()
 
         do {
             let loadedPosts = try await encounterRequest
@@ -845,6 +881,18 @@ private final class EncounterVM: ObservableObject {
             guard isCurrent(generation, ownerID: ownerID) else { return }
             // 已有本机快照时，后台刷新失败不能把网络错误重新塞回页面。
             self.error = hasSnapshot ? nil : error.localizedDescription
+        }
+
+        do {
+            let loadedCompanions = try await companionRequest
+            guard isCurrent(generation, ownerID: ownerID) else { return }
+            companionPosts = loadedCompanions
+            companionError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            guard isCurrent(generation, ownerID: ownerID) else { return }
+            companionError = companionPosts.isEmpty ? error.localizedDescription : nil
         }
 
         do {
@@ -879,6 +927,7 @@ private final class EncounterVM: ObservableObject {
             loadGeneration += 1
             loading = false
             ownPosts.removeAll { $0.id == post.id }
+            companionPosts.removeAll { $0.id == post.id }
             ownPostsError = nil
             await ContentSnapshotStore.shared.removePost(ownerID: ownerID, postID: post.id)
         } catch {

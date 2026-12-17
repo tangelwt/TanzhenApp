@@ -1,48 +1,67 @@
 import SwiftUI
 
-/// 消息只放已经开始的对话；联系人管理留在「同频」，避免两个页面做同一件事。
+/// 慢信按设计稿 Letters：邮筒水彩横幅 + 收件箱/已寄出 + 信件列表。
+/// 联系人管理留在「同频」，避免两个页面做同一件事。
 struct MessagesView: View {
     @Binding var selectedTab: AppTab
     @EnvironmentObject private var session: Session
     @StateObject private var vm = MessagesVM()
+    /// 0 = 收件箱（最近一封是对方寄来的），1 = 已寄出（最近一封是我寄出的）。
+    @State private var segment = 0
+    @State private var showingWritePicker = false
 
     var body: some View {
         NavigationStack {
-            Group {
-                if vm.loading && vm.conversations.isEmpty && !vm.hasLoadedLocal {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let error = vm.error, vm.conversations.isEmpty, !vm.hasLoadedLocal {
-                    failedState(error)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if visibleConversations.isEmpty {
-                    ScrollView {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    WatercolorBanner(
+                        artwork: "WatercolorEmptyLetters",
+                        title: "准备好时\n再回就好。"
+                    )
+                    SlowSubnav(titles: ["收件箱", "已寄出"], selection: $segment)
+                        .padding(.top, 14)
+
+                    if vm.loading && vm.conversations.isEmpty && !vm.hasLoadedLocal {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, Theme.S.huge)
+                    } else if let error = vm.error, vm.conversations.isEmpty, !vm.hasLoadedLocal {
+                        failedState(error)
+                            .frame(maxWidth: .infinity)
+                    } else if visibleConversations.isEmpty {
                         emptyState
-                            .padding(.horizontal, Theme.S.screenH)
                             .padding(.top, Theme.S.sm)
-                    }
-                    .tabScrollMargins()
-                    .refreshable { await reload() }
-                } else {
-                    List {
+                    } else {
                         ForEach(visibleConversations) { conversation in
                             NavigationLink {
                                 ChatView(profile: conversation.profile)
                             } label: {
                                 conversationRow(conversation)
                             }
-                            .listRowBackground(Theme.C.bg)
-                            .listRowSeparatorTint(Theme.C.border)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                            .buttonStyle(.plain)
+                            .overlay(alignment: .bottom) { PostRule() }
                         }
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .tabScrollMargins()
-                    .refreshable { await reload() }
+                }
+                .padding(.horizontal, Theme.S.screenH)
+            }
+            .tabScrollMargins()
+            .refreshable { await reload() }
+            .tabBackdrop()
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingWritePicker = true
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .orangeToolbarButton(circle: true)
+                    .accessibilityLabel("写一封慢信")
                 }
             }
-            .tabBackdrop()
+            .sheet(isPresented: $showingWritePicker) {
+                WriteLetterPickerSheet()
+            }
             .navigationTitle("慢信")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -50,14 +69,20 @@ struct MessagesView: View {
     }
 
     private var visibleConversations: [Conversation] {
-        vm.startedConversations.filter { !session.locallyBlockedUserIDs.contains($0.profile.id) }
+        vm.startedConversations.filter { conversation in
+            guard !session.locallyBlockedUserIDs.contains(conversation.profile.id) else { return false }
+            guard let last = conversation.lastMessage, let me = session.me?.id else { return segment == 0 }
+            return segment == 1 ? last.senderId == me : last.senderId != me
+        }
     }
 
     private var emptyState: some View {
         WatercolorEmptyState(
             artwork: "WatercolorEmptyLetters",
-            title: "还没有慢信",
-            detail: "去「同频」里找一位联系人，留下一句想说的话。"
+            title: segment == 1 ? "还没有寄出的信" : "还没有慢信",
+            detail: segment == 1
+                ? "点右上角的钢笔，给同频的人写第一封信。"
+                : "去「同频」里找一位联系人，留下一句想说的话。"
         ) {
             Button("去同频") {
                 selectedTab = .companions
@@ -104,7 +129,9 @@ struct MessagesView: View {
             )
 
             VStack(alignment: .leading, spacing: Theme.S.xs) {
-                Text(conversation.profile.displayName)
+                Text(segment == 1
+                     ? L10n.format("寄给 %@", conversation.profile.displayName)
+                     : conversation.profile.displayName)
                     .font(Theme.F.name)
                     .foregroundStyle(Theme.C.text)
 
@@ -218,5 +245,98 @@ private final class MessagesVM: ObservableObject {
             && activeOwnerID == ownerID
             && TokenStore.token == expectedToken
             && !Task.isCancelled
+    }
+}
+
+/// 右上角钢笔：先选一位同频的人，再进入写信页（信纸自动聚焦）。
+private struct WriteLetterPickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var session: Session
+    @State private var companions: [PublicProfile] = []
+    @State private var loading = true
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if loading {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, Theme.S.huge)
+                    } else if let error {
+                        VStack(spacing: Theme.S.md) {
+                            Text(L10n.string(error))
+                                .font(Theme.F.body)
+                                .foregroundStyle(Theme.C.textMuted)
+                                .multilineTextAlignment(.center)
+                            Button("重试") { Task { await load() } }
+                                .buttonStyle(OutlineButtonStyle())
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, Theme.S.huge)
+                    } else if companions.isEmpty {
+                        Text("慢信是写给同频的人的。先去遇见一个人，成为同频后再写信。")
+                            .font(Theme.F.body)
+                            .foregroundStyle(Theme.C.textMuted)
+                            .lineSpacing(4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .card()
+                    } else {
+                        ForEach(companions) { profile in
+                            NavigationLink {
+                                ChatView(profile: profile, focusComposerOnAppear: true)
+                            } label: {
+                                HStack(spacing: 14) {
+                                    ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 48)
+                                    Text(profile.displayName)
+                                        .font(Theme.F.name)
+                                        .foregroundStyle(Theme.C.text)
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "envelope")
+                                        .foregroundStyle(Theme.C.accent)
+                                }
+                                .padding(.vertical, 14)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .overlay(alignment: .bottom) { PostRule() }
+                            .accessibilityLabel(L10n.format("给 %@ 写慢信", profile.displayName))
+                        }
+                    }
+                }
+                .padding(.horizontal, Theme.S.screenH)
+            }
+            .background(Theme.C.bg.ignoresSafeArea())
+            .navigationTitle("写给谁")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                        .foregroundStyle(Theme.C.textMuted)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(Theme.R.sheet)
+        .task { await load() }
+    }
+
+    private func load() async {
+        loading = true
+        error = nil
+        do {
+            let list = try await API.shared.companions()
+            companions = list.companions.filter {
+                !session.locallyBlockedUserIDs.contains($0.id)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            error = error.localizedDescription
+        }
+        loading = false
     }
 }

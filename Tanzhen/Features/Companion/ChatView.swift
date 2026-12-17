@@ -4,8 +4,21 @@ import UIKit
 
 /// 同频后的慢信。
 /// 不显示在线、已读、未读数或回复倒计时：对话可以停在这里，等想好再回。
+///
+/// 呈现形态（2026-12-17 探哥定）：先用邮件式慢信——信件列表式信纸卡 +
+/// 写信页，摒弃 WhatsApp 气泡聊天窗口。旧气泡呈现代码完整保留在本文件
+/// （messageRow / messageContent / bubbleShape / composer），只是暂时停用、
+/// 不作为入口；以后想启用时把 presentation 改回 .bubble 即可，不要删。
 struct ChatView: View {
+    enum Presentation {
+        case letter
+        case bubble
+    }
+
     let profile: PublicProfile
+    var focusComposerOnAppear = false
+    /// 当前入口只用邮件式；.bubble 为保留的旧形态，暂不显示。
+    private let presentation: Presentation = .letter
 
     @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
@@ -35,8 +48,9 @@ struct ChatView: View {
     @State private var actionError: String?
     @FocusState private var composerFocused: Bool
 
-    init(profile: PublicProfile) {
+    init(profile: PublicProfile, focusComposerOnAppear: Bool = false) {
         self.profile = profile
+        self.focusComposerOnAppear = focusComposerOnAppear
         _vm = StateObject(wrappedValue: ChatVM(profile: profile))
     }
 
@@ -116,7 +130,11 @@ struct ChatView: View {
         }
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            composer
+            if presentation == .letter {
+                letterComposer
+            } else {
+                composer
+            }
         }
         .fullScreenCover(isPresented: $showCamera) {
             ChatCameraPicker { image in
@@ -234,6 +252,11 @@ struct ChatView: View {
             }
         }
         .onDisappear { voicePlayer.stop() }
+        .task {
+            guard focusComposerOnAppear else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            composerFocused = true
+        }
     }
 
     private var messages: some View {
@@ -268,8 +291,14 @@ struct ChatView: View {
                         emptyState
                     } else {
                         ForEach(vm.messages) { message in
-                            messageRow(message)
-                                .id(message.id)
+                            Group {
+                                if presentation == .letter {
+                                    letterRow(message)
+                                } else {
+                                    messageRow(message)
+                                }
+                            }
+                            .id(message.id)
                         }
                     }
                 }
@@ -337,6 +366,240 @@ struct ChatView: View {
         }
         .padding(Theme.S.xxl)
     }
+
+    // MARK: - 邮件式慢信呈现（设计稿 .stationery / Letters）
+
+    /// 一封信一张信纸：称呼、正文、落款。自己寄出的和收到的都整幅排，
+    /// 不靠左右气泡区分，靠信头写清「寄给谁 / 谁寄来」。
+    @ViewBuilder
+    private func letterRow(_ message: ChatMessage) -> some View {
+        let isMine = message.senderId == session.me?.id
+        if GentleStatusMessage.isStatusMessage(message.content) {
+            EmptyView()
+        } else {
+            VStack(alignment: .leading, spacing: Theme.S.md) {
+                HStack(spacing: 13) {
+                    ProfileAvatar(
+                        userID: isMine ? (session.me?.id ?? 0) : profile.id,
+                        avatarID: isMine ? session.me?.avatarId : profile.avatarId,
+                        size: 44
+                    )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(isMine
+                             ? L10n.format("寄给 %@", profile.displayName)
+                             : L10n.format("来自 %@", profile.displayName))
+                            .font(Theme.F.name)
+                            .foregroundStyle(Theme.C.text)
+                        Text(RelativeTime.of(message.date))
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.textMuted)
+                    }
+                    Spacer(minLength: Theme.S.sm)
+                    if isMine {
+                        deliveryControl(for: message)
+                    }
+                }
+
+                Text(isMine
+                     ? L10n.format("亲爱的 %@：", profile.displayName)
+                     : L10n.format("亲爱的 %@：", session.me?.displayName ?? L10n.string("我")))
+                    .font(.system(.body, design: .serif))
+                    .foregroundStyle(Color(hex: 0x453B32))
+
+                letterContent(message, isMine: isMine)
+
+                Text(isMine ? (session.me?.displayName ?? L10n.string("我")) : profile.displayName)
+                    .font(.system(.body, design: .serif))
+                    .foregroundStyle(Color(hex: 0x453B32))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isMine ? Color(hex: 0xF9F3E8) : Theme.C.surface)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
+                    .stroke(Theme.C.borderSoft, lineWidth: 1)
+            )
+            .contextMenu {
+                if message.kind == .text {
+                    Button("复制", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = message.content
+                    }
+                }
+                Button("转发", systemImage: "arrowshape.turn.up.right") {
+                    forwardingMessage = message
+                }
+                if !isMine {
+                    Button("举报这条消息", systemImage: "flag", role: .destructive) {
+                        messagePendingReport = message
+                    }
+                }
+                Button("删除", systemImage: "trash", role: .destructive) {
+                    messagePendingDeletion = message
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func letterContent(_ message: ChatMessage, isMine: Bool) -> some View {
+        switch message.kind {
+        case .text:
+            Text(message.content)
+                .font(.system(size: 16.5, design: .serif))
+                .foregroundStyle(Color(hex: 0x453B32))
+                .lineSpacing(10)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(L10n.format("%@：%@", isMine ? L10n.string("我") : profile.displayName, message.content))
+        case .image:
+            if message.chatImages.isEmpty {
+                Text("图片暂时不可用")
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Theme.C.textMuted)
+            } else {
+                ChatImagesBubble(
+                    ownerID: session.me?.id ?? 0,
+                    peerID: profile.id,
+                    images: message.chatImages,
+                    width: 260,
+                    onImageTap: { image in
+                        fullScreenImage = ChatFullScreenImage(image: image)
+                    }
+                )
+                .id("letter-images-\(message.id)")
+                .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+                .accessibilityLabel(
+                    L10n.format(
+                        isMine ? "我发送的图片，共 %lld 张" : "收到的图片，共 %lld 张",
+                        Int64(message.chatImages.count)
+                    )
+                )
+            }
+        case .voice:
+            if let voice = message.voice {
+                voiceBubble(voice, isMine: false)
+            } else {
+                Text("语音暂时不可用")
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Theme.C.textMuted)
+            }
+        }
+    }
+
+    /// 写信区：一张信纸，称呼在上、落款在下，发送是「寄出这封信」。
+    private var letterComposer: some View {
+        VStack(spacing: Theme.S.sm) {
+            if !pendingImages.isEmpty {
+                pendingImagesTray
+            }
+
+            if let pendingVoice {
+                pendingVoiceRow(pendingVoice)
+            }
+
+            if let error = vm.sendError {
+                HStack(spacing: Theme.S.sm) {
+                    Text(L10n.string(error))
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.danger)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            VStack(alignment: .leading, spacing: Theme.S.sm) {
+                Text(L10n.format("亲爱的 %@：", profile.displayName))
+                    .font(.system(.body, design: .serif))
+                    .foregroundStyle(Color(hex: 0x453B32))
+
+                TextField(
+                    L10n.string(pendingImages.isEmpty ? "慢慢写，不用急着说完…" : "先寄出图片…"),
+                    text: $draft,
+                    axis: .vertical
+                )
+                .font(.system(size: 16.5, design: .serif))
+                .foregroundStyle(Color(hex: 0x453B32))
+                .lineLimit(2...8)
+                .focused($composerFocused)
+                .disabled(!pendingImages.isEmpty || pendingVoice != nil)
+
+                HStack(spacing: Theme.S.sm) {
+                    mediaMenu
+
+                    Button {
+                        composerFocused = false
+                        showAssistant = true
+                    } label: {
+                        composerIcon("sparkles")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.isSending || !pendingImages.isEmpty || pendingVoice != nil)
+                    .accessibilityLabel("帮我想想（AI 助手）")
+
+                    Button {
+                        voicePlayer.stop()
+                        composerFocused = false
+                        showVoiceRecorder = true
+                    } label: {
+                        composerIcon("mic")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.isSending || !pendingImages.isEmpty || pendingVoice != nil)
+                    .accessibilityLabel("录制语音消息")
+
+                    Spacer(minLength: 0)
+
+                    Text(session.me?.displayName ?? "")
+                        .font(.system(.body, design: .serif))
+                        .foregroundStyle(Theme.C.textMuted)
+                        .lineLimit(1)
+
+                    Button {
+                        Task { await sendComposerContent() }
+                    } label: {
+                        if vm.isSending {
+                            ProgressView()
+                                .tint(.white)
+                                .frame(minWidth: 104, minHeight: 44)
+                        } else {
+                            Label(
+                                L10n.string(pendingImages.isEmpty ? "寄出这封信" : "寄出图片"),
+                                systemImage: "envelope"
+                            )
+                            .font(Theme.F.caption.weight(.semibold))
+                            .frame(minHeight: 44)
+                            .padding(.horizontal, Theme.S.md)
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .background(canSend ? Theme.C.accentBtn : Color(hex: 0xD58A68), in: Capsule())
+                    .buttonStyle(.plain)
+                    .disabled(!canSend || vm.isSending)
+                    .accessibilityLabel(L10n.string(pendingImages.isEmpty ? "寄出这封信" : "寄出图片"))
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+            .background(Color(hex: 0xF9F3E8))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
+                    .stroke(Theme.C.borderSoft, lineWidth: 1)
+            )
+        }
+        .padding(.horizontal, Theme.S.screenH)
+        .padding(.top, 10)
+        .padding(.bottom, Theme.S.sm)
+        .background(Theme.C.bg)
+        .overlay(alignment: .top) { PostRule() }
+    }
+
+    // MARK: - 旧气泡呈现（保留停用，勿删；presentation 改回 .bubble 即启用）
 
     @ViewBuilder
     private func messageRow(_ message: ChatMessage) -> some View {

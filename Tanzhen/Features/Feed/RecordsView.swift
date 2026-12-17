@@ -35,7 +35,7 @@ struct RecordsView: View {
                 Theme.C.bg.ignoresSafeArea()
 
                 ScrollView {
-                    LazyVStack(spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("我的记录")
                                 .font(Theme.F.heading)
@@ -85,7 +85,7 @@ struct RecordsView: View {
                             .padding(.top, Theme.S.lg)
                         } else {
                             ForEach(vm.posts) { post in
-                                VStack(alignment: .trailing, spacing: Theme.S.xs) {
+                                VStack(alignment: .leading, spacing: Theme.S.xs) {
                                     NavigationLink(value: post.id) {
                                         PostCard(post: post, showsVisibility: true)
                                     }

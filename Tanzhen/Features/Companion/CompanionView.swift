@@ -125,6 +125,20 @@ struct CompanionView: View {
 
     @ViewBuilder
     private var contacts: some View {
+        // 设计稿 .friends-banner：水彩大图在前，点开看邀请。
+        Button {
+            section = .invitations
+        } label: {
+            WatercolorBanner(
+                artwork: "WatercolorFriends",
+                title: "邀请",
+                subtitle: "收到的和发出的，都在这里 ›"
+            )
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, Theme.S.lg)
+        .accessibilityLabel("查看同频邀请")
+
         if visibleCompanions.isEmpty {
             WatercolorEmptyState(
                 artwork: "WatercolorRecognition",
@@ -141,7 +155,7 @@ struct CompanionView: View {
                     profileLink(profile, subtitle: contactSubtitle(profile))
 
                     NavigationLink {
-                        ChatView(profile: profile)
+                        ChatView(profile: profile, focusComposerOnAppear: true)
                     } label: {
                         Image(systemName: "envelope")
                             .frame(width: 41, height: 41)
@@ -153,8 +167,25 @@ struct CompanionView: View {
                     .accessibilityLabel(L10n.format("给 %@ 写慢信", profile.displayName))
                 }
                 .frame(minHeight: 81)
-                .overlay(alignment: .bottom) { Divider().overlay(Theme.C.border) }
+                .overlay(alignment: .bottom) { PostRule() }
             }
+
+            // 设计稿底部：二维码缩略图入口，接现有输 ID / 扫码流程。
+            Button {
+                showingAdd = true
+            } label: {
+                HStack(spacing: Theme.S.sm) {
+                    Image(systemName: "qrcode")
+                        .font(.system(size: 19, weight: .medium))
+                    Text("添加你认识的人")
+                        .font(Theme.F.caption.weight(.semibold))
+                }
+                .foregroundStyle(Theme.C.accent)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, Theme.S.md)
         }
     }
 
