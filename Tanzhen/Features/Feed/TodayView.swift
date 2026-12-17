@@ -176,12 +176,9 @@ struct PostCard: View {
             .padding(.bottom, 11)
 
             if !post.content.isEmpty {
-                Text(post.content)
-                    .font(Theme.F.body)
-                    .foregroundStyle(Theme.C.text)
-                    .lineSpacing(Theme.bodyLineSpacing)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // 与广场正文一致：原生选中复制（长按跳选择、拖把手蓝高亮）。
+                // 正文轻点不再进详情，进详情点卡片其余区域。
+                SelectableText(text: post.content)
             }
 
             if let video = post.video {

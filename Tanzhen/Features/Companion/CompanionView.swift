@@ -219,9 +219,8 @@ struct CompanionView: View {
             )
 
             if let message = request.requestMessage, !message.isEmpty {
-                Text(message)
-                    .font(Theme.F.body)
-                    .foregroundStyle(Theme.C.textSoft)
+                // 邀请附言也是正文：原生选中复制，与广场/慢信一致。
+                SelectableText(text: message, color: Theme.C.textSoft)
                     .padding(Theme.S.md)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.C.fieldSurface, in: RoundedRectangle(cornerRadius: Theme.R.button))
