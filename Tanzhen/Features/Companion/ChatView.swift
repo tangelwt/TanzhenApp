@@ -38,6 +38,8 @@ struct ChatView: View {
     @State private var showBlockConfirm = false
     @State private var showAssistant = false
     @State private var showLetterComposer = false
+    /// 写信页先安静展示整幅信纸，点信纸开始写才出现按键排。
+    @State private var letterComposerActivated = false
     @State private var letterBlocks: [LetterDraftBlock] = [LetterDraftBlock(text: "")]
     /// 写信页「阅后即焚」勾选，默认关；寄出成功后复位。
     @State private var letterBurnAfterRead = false
@@ -452,6 +454,7 @@ struct ChatView: View {
                         deliveryControl(for: message)
                     }
                 }
+                .padding(.trailing, 64)
 
                 Text(isMine
                      ? L10n.format("亲爱的 %@：", profile.displayName)
@@ -478,6 +481,9 @@ struct ChatView: View {
                 RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
                     .stroke(Theme.C.borderSoft, lineWidth: 1)
             )
+            .overlay(alignment: .topTrailing) {
+                letterStamp.padding(.top, 14).padding(.trailing, 16)
+            }
             .contextMenu {
                 // 阅后即焚信禁用复制、转发与举报（举报会留正文证据）。
                 if !message.isBurnAfterRead,
@@ -501,6 +507,27 @@ struct ChatView: View {
                 }
             }
         }
+    }
+
+
+    /// 信纸右上角小邮票：水彩小图 + 齿孔边，纯装饰不挡正文。
+    private var letterStamp: some View {
+        Image("WatercolorEmptyLetters")
+            .resizable()
+            .scaledToFill()
+            .frame(width: 46, height: 34)
+            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+            .padding(4)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(Theme.C.border, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
+            )
+            .rotationEffect(.degrees(3))
+            .shadow(color: Theme.C.shadow, radius: 2, y: 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     /// 小火焰 +「阅后即焚」，温柔标记，不吓人。
@@ -729,6 +756,7 @@ struct ChatView: View {
                 Spacer(minLength: Theme.S.sm)
                 burnBadge
             }
+            .padding(.trailing, 64)
 
             Text(L10n.format("亲爱的 %@：", session.me?.displayName ?? L10n.string("我")))
                 .font(.system(.body, design: .serif))
@@ -751,6 +779,9 @@ struct ChatView: View {
             RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
                 .stroke(Theme.C.borderSoft, lineWidth: 1)
         )
+        .overlay(alignment: .topTrailing) {
+            letterStamp.padding(.top, 14).padding(.trailing, 16)
+        }
         // 焚烧动画（约 1.8 秒）：信纸边缘先燃起暖光，底部火光上涌，
         // 正文渐渐模糊淡去，光点/灰烬飘散，最后只剩一句话。
         .overlay {
@@ -1096,37 +1127,43 @@ struct ChatView: View {
         .background(Theme.C.bg)
     }
 
-    /// 写信页：一张信纸，段落间可插入图片/语音，像邮箱一样自由排版。
+    /// 写信页按设计稿：收信人一行在信纸外，整幅大信纸占满页面，
+    /// 底部只有一个寄出按钮；点信纸开始写才弹键盘并出现按键选项。
     private var letterComposerSheet: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 13) {
+                ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 36)
+                Text(L10n.format("寄给 %@", profile.displayName))
+                    .font(Theme.F.name)
+                    .foregroundStyle(Theme.C.text)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.C.textMuted)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Theme.S.screenH)
+            .padding(.vertical, Theme.S.md)
+
+            PostRule().padding(.horizontal, Theme.S.screenH)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.S.md) {
-                    HStack(spacing: 13) {
-                        ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 44)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.format("寄给 %@", profile.displayName))
-                                .font(Theme.F.name)
-                                .foregroundStyle(Theme.C.text)
-                            Text("图片和语音可以插在段落中间")
-                                .font(Theme.F.tiny)
-                                .foregroundStyle(Theme.C.textMuted)
-                        }
-                        Spacer(minLength: 0)
-                    }
-
                     Text(L10n.format("亲爱的 %@：", profile.displayName))
                         .font(.system(.body, design: .serif))
                         .foregroundStyle(Color(hex: 0x453B32))
+                        .padding(.trailing, 64)
 
                     ForEach($letterBlocks) { $block in
                         letterBlockEditor($block)
                     }
 
+                    Spacer(minLength: 220)
+
                     Text(session.me?.displayName ?? "")
                         .font(.system(.body, design: .serif))
                         .foregroundStyle(Color(hex: 0x453B32))
                         .frame(maxWidth: .infinity, alignment: .trailing)
-
-                    burnAfterReadToggle
 
                     if let error = vm.sendError {
                         Text(L10n.string(error))
@@ -1137,97 +1174,119 @@ struct ChatView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
                 .padding(.bottom, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 540, alignment: .topLeading)
                 .background(Theme.C.chatIncoming)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
                         .stroke(Theme.C.borderSoft, lineWidth: 1)
                 )
+                .overlay(alignment: .topTrailing) {
+                    letterStamp.padding(.top, 14).padding(.trailing, 16)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    letterComposerActivated = true
+                    if letterBlockFocused == nil {
+                        letterBlockFocused = letterBlocks.first(where: { $0.text != nil })?.id
+                    }
+                }
                 .padding(.horizontal, Theme.S.screenH)
                 .padding(.vertical, Theme.S.md)
             }
-            .background(Theme.C.bg.ignoresSafeArea())
-            .navigationTitle("写一封信")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack(spacing: Theme.S.sm) {
-                    mediaMenu
+        }
+        .background(Theme.C.bg.ignoresSafeArea())
+        .navigationTitle("写一封信")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .onAppear {
+            letterComposerActivated = false
+            letterBlockFocused = nil
+        }
+        .onChange(of: letterBlockFocused) { _, focused in
+            if focused != nil { letterComposerActivated = true }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: Theme.S.sm) {
+                if letterComposerActivated {
+                    burnAfterReadToggle
+                    HStack(spacing: Theme.S.sm) {
+                        mediaMenu
 
-                    // 阅后即焚的信禁用 DeepSeek 助手：正文不经过第三方 AI。
-                    Button {
-                        letterBlockFocused = nil
-                        showAssistant = true
-                    } label: {
-                        composerIcon("sparkles")
-                            .opacity(letterBurnAfterRead ? 0.35 : 1)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(vm.isSending || letterBurnAfterRead)
-                    .accessibilityLabel(letterBurnAfterRead
-                        ? "阅后即焚的信不使用 AI 助手"
-                        : "帮我想想（AI 助手）")
-
-                    Button {
-                        voicePlayer.stop()
-                        letterBlockFocused = nil
-                        showVoiceRecorder = true
-                    } label: {
-                        composerIcon("mic")
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(vm.isSending || letterVoiceCount >= 4)
-                    .accessibilityLabel("插入语音")
-
-                    Spacer(minLength: 0)
-
-                    Button {
-                        Task { await sendComposerContent() }
-                    } label: {
-                        if vm.isSending {
-                            ProgressView()
-                                .tint(.white)
-                                .frame(minWidth: 104, minHeight: 44)
-                        } else {
-                            Label("寄出这封信", systemImage: "envelope")
-                                .font(Theme.F.caption.weight(.semibold))
-                                .frame(minHeight: 44)
-                                .padding(.horizontal, Theme.S.md)
+                        // 阅后即焚的信禁用 DeepSeek 助手：正文不经过第三方 AI。
+                        Button {
+                            letterBlockFocused = nil
+                            showAssistant = true
+                        } label: {
+                            composerIcon("sparkles")
+                                .opacity(letterBurnAfterRead ? 0.35 : 1)
                         }
+                        .buttonStyle(.plain)
+                        .disabled(vm.isSending || letterBurnAfterRead)
+                        .accessibilityLabel(letterBurnAfterRead
+                            ? "阅后即焚的信不使用 AI 助手"
+                            : "帮我想想（AI 助手）")
+
+                        Button {
+                            voicePlayer.stop()
+                            letterBlockFocused = nil
+                            showVoiceRecorder = true
+                        } label: {
+                            composerIcon("mic")
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.isSending || letterVoiceCount >= 4)
+                        .accessibilityLabel("插入语音")
+
+                        Spacer(minLength: 0)
                     }
-                    .foregroundStyle(.white)
-                    .background(canSendLetter ? Theme.C.accentBtn : Color(hex: 0xD58A68), in: Capsule())
-                    .buttonStyle(.plain)
-                    .disabled(!canSendLetter || vm.isSending)
-                    .accessibilityLabel("寄出这封信")
                 }
-                .padding(.horizontal, Theme.S.screenH)
-                .padding(.vertical, 10)
-                .background(Theme.C.bg)
-                .overlay(alignment: .top) { PostRule() }
-            }
-            .sheet(isPresented: $showAssistant) {
-                AssistantPolishSheet(initialDraft: letterDraftText) { suggestion in
-                    applyAssistantSuggestion(suggestion)
+
+                Button {
+                    Task { await sendComposerContent() }
+                } label: {
+                    if vm.isSending {
+                        ProgressView()
+                            .tint(.white)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                    } else {
+                        Label("寄出这封信", systemImage: "envelope")
+                            .font(Theme.F.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                    }
                 }
+                .foregroundStyle(.white)
+                .background(canSendLetter ? Theme.C.accentBtn : Color(hex: 0xD58A68), in: Capsule())
+                .buttonStyle(.plain)
+                .disabled(!canSendLetter || vm.isSending)
+                .accessibilityLabel("寄出这封信")
             }
-            .sheet(isPresented: $showVoiceRecorder) {
-                VoiceRecorderSheet { data, durationMs in
-                    insertLetterBlock(LetterDraftBlock(
-                        voice: PendingVoiceMessage(data: data, durationMs: durationMs)
-                    ))
-                }
+            .padding(.horizontal, Theme.S.screenH)
+            .padding(.vertical, 10)
+            .background(Theme.C.bg)
+            .overlay(alignment: .top) { PostRule() }
+        }
+        .sheet(isPresented: $showAssistant) {
+            AssistantPolishSheet(initialDraft: letterDraftText) { suggestion in
+                applyAssistantSuggestion(suggestion)
             }
-            .fullScreenCover(isPresented: $showCamera) {
-                ChatCameraPicker { image in
-                    showCamera = false
-                    Task { await appendCameraImage(image) }
-                } onCancel: {
-                    showCamera = false
-                }
-                .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showVoiceRecorder) {
+            VoiceRecorderSheet { data, durationMs in
+                insertLetterBlock(LetterDraftBlock(
+                    voice: PendingVoiceMessage(data: data, durationMs: durationMs)
+                ))
             }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            ChatCameraPicker { image in
+                showCamera = false
+                Task { await appendCameraImage(image) }
+            } onCancel: {
+                showCamera = false
+            }
+            .ignoresSafeArea()
+        }
     }
 
     /// 写信页可选「阅后即焚」，默认关。小字如实说明边界，不宣称绝对保密。
