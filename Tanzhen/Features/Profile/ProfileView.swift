@@ -112,16 +112,14 @@ struct ProfileView: View {
     @AppStorage(TodayEncounterPause.storageKey) private var encounterPauseDays = Data()
     @AppStorage("tanzhen.moodWeatherByUser") private var moodWeatherDays = Data()
     @State private var today = Date()
-    @State private var showDeleteConfirm = false
-    @State private var showFinalDeleteConfirm = false
     @State private var showQR = false
-    @State private var doc: DocKind?
     @State private var error: String?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    cornerTitleBar
                     if let me = session.me {
                         headerCard(me)
                         moodWeatherCard(userID: me.id)
@@ -141,10 +139,6 @@ struct ProfileView: View {
                             .card(padding: Theme.S.md)
                     }
 
-                    docsCard
-                        .padding(.top, Theme.S.lg)
-                    dangerCard
-                        .padding(.top, Theme.S.md)
                     brandFooter
                 }
                 .padding(.horizontal, Theme.S.screenH)
@@ -157,8 +151,8 @@ struct ProfileView: View {
             }
             .tabScrollMargins()
             .tabBackdrop()
-            .navigationTitle("我的角落")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showingRecognitionCard) {
                 MyRecognitionCardView()
             }
@@ -166,11 +160,45 @@ struct ProfileView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { today = Date() }
             }
-            .sheet(item: $doc) { DocView(kind: $0) }
             .sheet(isPresented: $showQR) {
                 if let me = session.me { MyCodeView(me: me) }
             }
         }
+    }
+
+    // 设计稿红圈：左对齐 32pt 衬线标题 + 橙色小叶 sprig，右上角两条杠进设置。
+    private var cornerTitleBar: some View {
+        HStack(alignment: .center) {
+            HStack(alignment: .top, spacing: 7) {
+                Text("我的角落")
+                    .font(.system(size: 32, design: .serif, weight: .medium))
+                    .foregroundStyle(Theme.C.text)
+                    .accessibilityAddTraits(.isHeader)
+                Image(systemName: "leaf.fill")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color(hex: 0xD78151))
+                    .rotationEffect(.degrees(24))
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+            }
+            Spacer(minLength: Theme.S.sm)
+            NavigationLink {
+                CornerSettingsView(
+                    encounterPauseDays: $encounterPauseDays,
+                    moodWeatherDays: $moodWeatherDays
+                )
+            } label: {
+                Image(systemName: "slider.horizontal.2.square")
+                    .font(.system(size: 21, weight: .regular))
+                    .foregroundStyle(Theme.C.text)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("设置")
+        }
+        .frame(minHeight: 59)
+        .padding(.bottom, 6)
     }
 
     // MARK: - 卡片
@@ -380,6 +408,43 @@ struct ProfileView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+}
+
+
+/// 设计稿 Settings：两条杠进入，收纳原 Me 页底部设置类行，功能不变。
+private struct CornerSettingsView: View {
+    @EnvironmentObject private var session: Session
+    @Binding var encounterPauseDays: Data
+    @Binding var moodWeatherDays: Data
+    @State private var showDeleteConfirm = false
+    @State private var showFinalDeleteConfirm = false
+    @State private var doc: DocKind?
+    @State private var error: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let error {
+                    Text(L10n.string(error))
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .card(padding: Theme.S.md)
+                        .padding(.bottom, Theme.S.md)
+                }
+                docsCard
+                dangerCard
+                    .padding(.top, Theme.S.md)
+            }
+            .padding(.horizontal, Theme.S.screenH)
+            .padding(.top, Theme.S.sm)
+        }
+        .tabBackdrop()
+        .navigationTitle("设置")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $doc) { DocView(kind: $0) }
     }
 
     private var docsCard: some View {
