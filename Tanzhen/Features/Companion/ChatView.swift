@@ -1269,20 +1269,6 @@ struct ChatView: View {
                 // 阅后即焚、加号、润色、语音与寄出同一行，键盘上方只占一行。
                 HStack(spacing: Theme.S.sm) {
                     if letterComposerActivated {
-                        Button {
-                            letterBurnAfterRead.toggle()
-                        } label: {
-                            Image(systemName: letterBurnAfterRead ? "flame.fill" : "flame")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(letterBurnAfterRead ? .white : Theme.C.accent)
-                                .frame(width: 44, height: 44)
-                                .background(letterBurnAfterRead ? Theme.C.accentBtn : Theme.C.surfaceMuted)
-                                .clipShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(vm.isSending)
-                        .accessibilityLabel(letterBurnAfterRead ? "阅后即焚已打开" : "打开阅后即焚")
-
                         mediaMenu
 
                         // 阅后即焚的信禁用 DeepSeek 助手：正文不经过第三方 AI。
@@ -1309,6 +1295,21 @@ struct ChatView: View {
                         .buttonStyle(.plain)
                         .disabled(vm.isSending || letterVoiceCount >= 4)
                         .accessibilityLabel("插入语音")
+
+                        Button {
+                            letterBurnAfterRead.toggle()
+                        } label: {
+                            Image(systemName: letterBurnAfterRead ? "flame.fill" : "flame")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(letterBurnAfterRead ? .white : Theme.C.accent)
+                                .frame(width: 44, height: 44)
+                                .background(letterBurnAfterRead ? Theme.C.accentBtn : Theme.C.surfaceMuted)
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.isSending)
+                        .accessibilityLabel(letterBurnAfterRead ? "阅后即焚已打开" : "打开阅后即焚")
+
                     }
 
                     Button {
