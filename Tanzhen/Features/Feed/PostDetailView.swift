@@ -84,7 +84,8 @@ struct PostDetailView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if source != .records, let detail, detail.post.userId != session.me?.id {
+            // 自己的片刻也要能回复：底部回应栏不分作者。
+            if detail != nil {
                 replyBar
             }
         }
@@ -137,8 +138,7 @@ struct PostDetailView: View {
         }
         .task(id: "\(session.me?.id ?? 0):\(postId)") {
             let loaded = await load()
-            if (loaded || (allowCachedContent && detail != nil)), focusReplyOnAppear,
-               source != .records, detail?.post.userId != session.me?.id {
+            if (loaded || (allowCachedContent && detail != nil)), focusReplyOnAppear {
                 openMessageBox(replyingTo: nil)
             }
         }
@@ -182,9 +182,7 @@ struct PostDetailView: View {
                             .padding(.top, Theme.S.md)
                     }
 
-                    if source != .records {
-                        respondRow(d).padding(.top, Theme.S.xl)
-                    }
+                    respondRow(d).padding(.top, Theme.S.xl)
 
                 }
                 .padding(.top, 11)
@@ -290,12 +288,28 @@ struct PostDetailView: View {
     private func respondRow(_ detail: PostDetail) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 24) {
-                actionButton(
-                    detail.post.hasViewerUnderstood ? "已理解" : "理解",
-                    detail.post.hasViewerUnderstood ? "heart.fill" : "heart",
-                    active: detail.post.hasViewerUnderstood
-                ) {
-                    Task { await respond("understand") }
+                if detail.post.userId == session.me?.id {
+                    // 自己的片刻：只展示收到的理解数，不给自己点理解。
+                    HStack(spacing: 7) {
+                        Image(systemName: "heart")
+                            .font(.system(size: 20))
+                        Text(detail.post.actualReactionCount > 0
+                            ? L10n.format("理解 %lld", Int64(detail.post.actualReactionCount))
+                            : L10n.string("理解"))
+                            .font(.system(size: 13.5, weight: .medium))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .foregroundStyle(Color(hex: 0x726A60))
+                    .frame(minHeight: 44)
+                } else {
+                    actionButton(
+                        detail.post.hasViewerUnderstood ? "已理解" : "理解",
+                        detail.post.hasViewerUnderstood ? "heart.fill" : "heart",
+                        active: detail.post.hasViewerUnderstood
+                    ) {
+                        Task { await respond("understand") }
+                    }
                 }
                 actionButton("回应", "bubble.left", active: showMessageBox) {
                     openMessageBox(replyingTo: nil)
@@ -652,7 +666,7 @@ struct PostDetailView: View {
             let successMessage: String
             if type == "message" {
                 successMessage = replyTarget == nil
-                    ? "已发送；现在可到 ta 的认识卡邀请同频"
+                    ? (detail?.post.userId == session.me?.id ? "已发送" : "已发送；现在可到 ta 的认识卡邀请同频")
                     : L10n.format("已回应 %@", replyTarget?.authorDisplayName ?? L10n.string("这条回应"))
             } else if type == "understand" {
                 successMessage = "已表达理解"
