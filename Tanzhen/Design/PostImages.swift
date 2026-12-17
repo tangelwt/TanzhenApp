@@ -7,6 +7,8 @@ struct PostImagesView: View {
     let images: [PostImage]
     /// 详情页设计稿 .expanded .moment-media 高 219，列表里 193；宽按 350 稿面换算比例。
     var expanded = false
+    @EnvironmentObject private var session: Session
+    @AppStorage(SavedMomentsStore.storageKey) private var savedMoments = Data()
     @State private var selectedImage: FullScreenImage?
 
     var body: some View {
@@ -38,7 +40,16 @@ struct PostImagesView: View {
             }
         }
         .fullScreenCover(item: $selectedImage) { selectedImage in
-            FullScreenPostImage(image: selectedImage.image)
+            // 广场/详情：分享 + 收藏这条片刻；删除走片刻 … 菜单（仅自己的），查看器不删图。
+            FullScreenPostImage(
+                image: selectedImage.image,
+                isFavorite: session.me.map {
+                    SavedMomentsStore.ids(for: $0.id, in: savedMoments).contains(postID)
+                },
+                onToggleFavorite: session.me.map { me in
+                    { savedMoments = SavedMomentsStore.toggling(postID, for: me.id, in: savedMoments) }
+                }
+            )
         }
     }
 }
@@ -48,44 +59,243 @@ struct FullScreenImage: Identifiable {
     let image: UIImage
 }
 
+/// 苹果相册式全屏看图：双指捏合/双击缩放（UIScrollView 原生逻辑）、
+/// 放大后拖动平移、下滑跟手缩小关闭（背景渐隐、松手关闭或回弹）、
+/// 左上返回箭头、底部工具栏分享/收藏/删除（按场景传入，nil 则不显示）。
+/// 阅后即焚图片调用方不传分享/收藏/删除，保持原禁令。
 struct FullScreenPostImage: View {
     let image: UIImage
+    var isFavorite: Bool? = nil
+    var onToggleFavorite: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
+    var deleteMessage: String? = nil
+
     @Environment(\.dismiss) private var dismiss
-    @State private var scale: CGFloat = 1
-    @State private var lastScale: CGFloat = 1
+    @State private var zoomScale: CGFloat = 1
+    @State private var dragOffset: CGSize = .zero
+    @State private var showShare = false
+    @State private var showDeleteConfirm = false
+
+    private var dragProgress: CGFloat {
+        min(abs(dragOffset.height) / 320, 1)
+    }
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-            // 苹果原生相册式显示：原规格完整呈现，可双指缩放、双击还原。
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .scaleEffect(scale)
-                .gesture(
-                    MagnificationGesture()
-                        .onChanged { value in
-                            scale = min(max(lastScale * value, 1), 5)
-                        }
-                        .onEnded { _ in lastScale = scale }
-                )
-                .onTapGesture(count: 2) {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        scale = scale > 1 ? 1 : 2
-                        lastScale = scale
-                    }
-                }
+            Color.black.opacity(1 - dragProgress * 0.65).ignoresSafeArea()
+            ZoomableImageView(image: image, zoomScale: $zoomScale)
+                .scaleEffect(1 - dragProgress * 0.18)
+                .offset(dragOffset)
+                .simultaneousGesture(dismissDrag)
         }
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .topLeading) {
             Button { dismiss() } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 32))
-                    .foregroundStyle(.white.opacity(0.9))
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(.white.opacity(0.16), in: Circle())
+                    .contentShape(Circle())
             }
-            .padding(24)
+            .padding(.leading, 16)
+            .padding(.top, 8)
+            .opacity(1 - dragProgress)
+            .accessibilityLabel("返回")
+        }
+        .overlay(alignment: .bottom) {
+            bottomBar.opacity(1 - dragProgress)
+        }
+        .sheet(isPresented: $showShare) {
+            ActivityShareSheet(items: [image])
+                .presentationDetents([.medium, .large])
+        }
+        .confirmationDialog("删除这张图片？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                onDelete?()
+                dismiss()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(deleteMessage ?? L10n.string("只会从你的记录中删除这张图片。"))
         }
     }
+
+    private var bottomBar: some View {
+        HStack(spacing: 0) {
+            barButton("square.and.arrow.up", label: "分享") { showShare = true }
+            if let isFavorite, let onToggleFavorite {
+                barButton(isFavorite ? "star.fill" : "star", label: isFavorite ? "取消收藏" : "收藏") {
+                    onToggleFavorite()
+                }
+            }
+            if onDelete != nil {
+                barButton("trash", label: "删除") { showDeleteConfirm = true }
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 10)
+        .background(.black.opacity(0.45), in: Capsule())
+        .padding(.bottom, 18)
+    }
+
+    private func barButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 21, weight: .regular))
+                .foregroundStyle(.white)
+                .frame(width: 64, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    /// 未放大时下滑（或上滑）跟手关闭；放大状态下拖动归 UIScrollView 平移，不抢。
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard zoomScale <= 1.01,
+                      abs(value.translation.height) > abs(value.translation.width)
+                else { return }
+                dragOffset = value.translation
+            }
+            .onEnded { value in
+                guard zoomScale <= 1.01 else { return }
+                let predicted = value.predictedEndTranslation.height
+                if abs(value.translation.height) > 110 || abs(predicted) > 260 {
+                    dismiss()
+                } else {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        dragOffset = .zero
+                    }
+                }
+            }
+    }
+}
+
+/// UIScrollView 原生缩放：双指捏合、双击放大/还原、放大后拖动平移、居中。
+private struct ZoomableImageView: UIViewRepresentable {
+    let image: UIImage
+    @Binding var zoomScale: CGFloat
+
+    func makeCoordinator() -> Coordinator { Coordinator(zoomScale: $zoomScale) }
+
+    func makeUIView(context: Context) -> ZoomScrollView {
+        let scrollView = ZoomScrollView()
+        scrollView.delegate = context.coordinator
+        scrollView.minimumZoomScale = 1
+        scrollView.maximumZoomScale = 5
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.backgroundColor = .clear
+        scrollView.contentInsetAdjustmentBehavior = .never
+
+        let imageView = UIImageView(image: image)
+        imageView.contentMode = .scaleAspectFit
+        imageView.isUserInteractionEnabled = true
+        scrollView.addSubview(imageView)
+        context.coordinator.imageView = imageView
+
+        scrollView.onLayout = { [weak scrollView] in
+            guard let scrollView, let imageView = context.coordinator.imageView else { return }
+            let bounds = scrollView.bounds.size
+            guard bounds.width > 0, bounds.height > 0,
+                  context.coordinator.lastBoundsSize != bounds else { return }
+            context.coordinator.lastBoundsSize = bounds
+            imageView.frame = CGRect(origin: .zero, size: bounds)
+            scrollView.contentSize = bounds
+            context.coordinator.centerImage(in: scrollView)
+        }
+        let doubleTap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleDoubleTap(_:))
+        )
+        doubleTap.numberOfTapsRequired = 2
+        scrollView.addGestureRecognizer(doubleTap)
+        return scrollView
+    }
+
+    func updateUIView(_ scrollView: ZoomScrollView, context: Context) {
+        guard let imageView = context.coordinator.imageView else { return }
+        if imageView.image !== image {
+            imageView.image = image
+            scrollView.zoomScale = 1
+        }
+        let bounds = scrollView.bounds.size
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        if context.coordinator.lastBoundsSize != bounds {
+            context.coordinator.lastBoundsSize = bounds
+            imageView.frame = CGRect(origin: .zero, size: bounds)
+            scrollView.contentSize = bounds
+            context.coordinator.centerImage(in: scrollView)
+        }
+    }
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        @Binding var zoomScale: CGFloat
+        weak var imageView: UIImageView?
+        var lastBoundsSize: CGSize = .zero
+
+        init(zoomScale: Binding<CGFloat>) { _zoomScale = zoomScale }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            zoomScale = scrollView.zoomScale
+            centerImage(in: scrollView)
+        }
+
+        func centerImage(in scrollView: UIScrollView) {
+            guard let imageView else { return }
+            let bounds = scrollView.bounds.size
+            let content = scrollView.contentSize
+            imageView.center = CGPoint(
+                x: max(content.width, bounds.width) / 2,
+                y: max(content.height, bounds.height) / 2
+            )
+        }
+
+        @objc func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+            guard let scrollView = recognizer.view as? UIScrollView else { return }
+            if scrollView.zoomScale > scrollView.minimumZoomScale + 0.01 {
+                scrollView.setZoomScale(scrollView.minimumZoomScale, animated: true)
+            } else {
+                let point = recognizer.location(in: imageView)
+                let target: CGFloat = 2.5
+                let size = CGSize(
+                    width: scrollView.bounds.width / target,
+                    height: scrollView.bounds.height / target
+                )
+                scrollView.zoom(
+                    to: CGRect(
+                        x: point.x - size.width / 2,
+                        y: point.y - size.height / 2,
+                        width: size.width,
+                        height: size.height
+                    ),
+                    animated: true
+                )
+            }
+        }
+    }
+}
+
+private final class ZoomScrollView: UIScrollView {
+    var onLayout: (() -> Void)?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
+    }
+}
+
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct ProtectedPostImage: View {

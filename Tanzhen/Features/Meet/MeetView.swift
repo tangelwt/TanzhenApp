@@ -1427,6 +1427,8 @@ private struct DailyQuestionHistoryView: View {
 /// 取图规则与横幅一致（开放走游客接口，否则带凭证）。
 private struct DailyQuestionBannerImage: View {
     let post: DailyQuestion
+    @EnvironmentObject private var session: Session
+    @AppStorage(SavedMomentsStore.storageKey) private var savedMoments = Data()
     @State private var image: UIImage?
     @State private var fullScreen: FullScreenImage?
 
@@ -1452,7 +1454,16 @@ private struct DailyQuestionBannerImage: View {
             if let image { fullScreen = FullScreenImage(image: image) }
         }
         .fullScreenCover(item: $fullScreen) { item in
-            FullScreenPostImage(image: item.image)
+            // 每日一问：分享 + 收藏这条问题（游客未登录只分享），不删除。
+            FullScreenPostImage(
+                image: item.image,
+                isFavorite: session.me.map {
+                    SavedMomentsStore.ids(for: $0.id, in: savedMoments).contains(post.id)
+                },
+                onToggleFavorite: session.me.map { me in
+                    { savedMoments = SavedMomentsStore.toggling(post.id, for: me.id, in: savedMoments) }
+                }
+            )
         }
         .accessibilityLabel("每日一问配图")
         .accessibilityAddTraits(.isButton)

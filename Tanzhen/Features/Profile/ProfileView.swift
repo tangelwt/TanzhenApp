@@ -931,6 +931,12 @@ private enum CornerWeather: String, CaseIterable, Identifiable {
     }
 }
 
+private struct SavedPhotoViewerItem: Identifiable {
+    let id = UUID()
+    let photo: SavedPhoto
+    let image: UIImage
+}
+
 private struct SavedMomentsView: View {
     private struct Entry: Identifiable {
         let id: Int
@@ -947,6 +953,8 @@ private struct SavedMomentsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SavedMomentsStore.storageKey) private var savedMoments = Data()
     @State private var entries: [Entry] = []
+    @State private var savedPhotos: [SavedPhoto] = []
+    @State private var viewingPhoto: SavedPhotoViewerItem?
     @State private var loading = false
     @State private var failed = false
     @State private var activeRequest = UUID()
@@ -959,9 +967,42 @@ private struct SavedMomentsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.S.md) {
+                if !savedPhotos.isEmpty {
+                    Text("收藏的图片")
+                        .font(Theme.F.name)
+                        .foregroundStyle(Theme.C.text)
+                    LazyVGrid(
+                        columns: [
+                            GridItem(.flexible(minimum: 0), spacing: Theme.S.sm),
+                            GridItem(.flexible(minimum: 0), spacing: Theme.S.sm),
+                            GridItem(.flexible(minimum: 0), spacing: Theme.S.sm),
+                        ],
+                        spacing: Theme.S.sm
+                    ) {
+                        ForEach(savedPhotos) { photo in
+                            if let ownerID = session.me?.id,
+                               let data = SavedPhotosStore.imageData(photo, ownerID: ownerID),
+                               let image = UIImage(data: data) {
+                                Button {
+                                    viewingPhoto = SavedPhotoViewerItem(photo: photo, image: image)
+                                } label: {
+                                    Image(uiImage: image)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(maxWidth: .infinity)
+                                        .aspectRatio(1, contentMode: .fit)
+                                        .clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
                 if loading {
                     ProgressView().frame(maxWidth: .infinity)
-                } else if savedIDs.isEmpty {
+                } else if savedIDs.isEmpty && savedPhotos.isEmpty {
                     Text("在遇见里收藏的片刻会出现在这里。")
                         .font(Theme.F.body)
                         .foregroundStyle(Theme.C.textMuted)
@@ -1019,6 +1060,28 @@ private struct SavedMomentsView: View {
         .background(Theme.C.bg.ignoresSafeArea())
         .navigationTitle("收藏的片刻")
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $viewingPhoto) { item in
+            FullScreenPostImage(
+                image: item.image,
+                isFavorite: true,
+                onToggleFavorite: {
+                    guard let ownerID = session.me?.id else { return }
+                    SavedPhotosStore.remove(item.photo, ownerID: ownerID)
+                    savedPhotos = SavedPhotosStore.photos(ownerID: ownerID)
+                    viewingPhoto = nil
+                },
+                onDelete: {
+                    guard let ownerID = session.me?.id else { return }
+                    SavedPhotosStore.remove(item.photo, ownerID: ownerID)
+                    savedPhotos = SavedPhotosStore.photos(ownerID: ownerID)
+                }
+            )
+        }
+        .onAppear {
+            if let ownerID = session.me?.id {
+                savedPhotos = SavedPhotosStore.photos(ownerID: ownerID)
+            }
+        }
         .task(id: LoadKey(ownerID: session.me?.id, ids: savedIDs, active: scenePhase == .active)) {
             guard scenePhase == .active else { return }
             await load()

@@ -144,7 +144,7 @@ struct ChatImagesBubble: View {
     let peerID: Int
     let images: [ChatImageAttachment]
     let width: CGFloat
-    let onImageTap: (UIImage) -> Void
+    let onImageTap: (UIImage, String) -> Void
 
     private var gridCellWidth: CGFloat {
         (width - Theme.S.sm) / 2
@@ -154,7 +154,7 @@ struct ChatImagesBubble: View {
         Group {
             if images.count == 1, let image = images.first {
                 ProtectedChatImage(ownerID: ownerID, peerID: peerID, attachmentID: image.id) { loadedImage in
-                    onImageTap(loadedImage)
+                    onImageTap(loadedImage, image.id)
                 }
                 .frame(width: width, height: width * 0.77)
             } else {
@@ -167,7 +167,7 @@ struct ChatImagesBubble: View {
                 ) {
                     ForEach(images.prefix(ChatImagePreparer.maximumCount)) { image in
                         ProtectedChatImage(ownerID: ownerID, peerID: peerID, attachmentID: image.id) { loadedImage in
-                            onImageTap(loadedImage)
+                            onImageTap(loadedImage, image.id)
                         }
                         .frame(width: gridCellWidth, height: gridCellWidth)
                     }
@@ -178,29 +178,22 @@ struct ChatImagesBubble: View {
     }
 }
 
+/// 慢信全屏看图统一走相册式查看器；默认无分享/收藏/删除
+/// （阅后即焚图片保持禁令），普通慢信由 ChatView 传入三项动作。
 struct FullScreenChatImageView: View {
     let image: UIImage
-    @Environment(\.dismiss) private var dismiss
+    var isFavorite: Bool? = nil
+    var onToggleFavorite: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 32))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .padding(24)
-            .accessibilityLabel("关闭图片")
-        }
+        FullScreenPostImage(
+            image: image,
+            isFavorite: isFavorite,
+            onToggleFavorite: onToggleFavorite,
+            onDelete: onDelete,
+            deleteMessage: L10n.string("只会从你的记录中删除这张图片，对方仍然可以看到。")
+        )
     }
 }
 
@@ -468,6 +461,68 @@ actor ChatLocalStore {
         )
         // 含慢信段图片/段语音（以前漏删段媒体文件）。
         removeMedia(attachmentIDs(of: message), ownerID: ownerID, peerID: peerID)
+    }
+
+    /// 只删一封信里的一张图片（段图片或图片附件），不误删整封信：
+    /// 信里还有文字/语音/其他图片时保留信、只移除该图段/附件并删媒体文件；
+    /// 删完什么都不剩才删整条消息。返回更新后的消息（nil 表示整条已删）。
+    @discardableResult
+    func removeImage(
+        messageID: String,
+        attachmentID: String,
+        ownerID: Int,
+        peerID: Int
+    ) throws -> ChatMessage? {
+        var stored = try messages(ownerID: ownerID, peerID: peerID)
+        guard let index = stored.firstIndex(where: { $0.id == messageID }) else { return nil }
+        let message = stored[index]
+        let remainingSegments = (message.segments ?? []).filter {
+            !($0.isImage && $0.id == attachmentID)
+        }
+        let remainingImages = (message.images ?? []).filter { $0.id != attachmentID }
+        let hasText = remainingSegments.contains {
+            $0.isText && !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } || (message.kind == .text && !message.content.isEmpty)
+        let hasVoice = message.voice != nil || remainingSegments.contains(where: \.isVoice)
+        let hasContent = hasText || hasVoice
+            || !remainingImages.isEmpty
+            || remainingSegments.contains(where: \.isImage)
+
+        removeMedia([(id: attachmentID, isVoice: false)], ownerID: ownerID, peerID: peerID)
+        guard hasContent else {
+            stored.remove(at: index)
+            if stored.isEmpty {
+                try? FileManager.default.removeItem(at: conversationURL(ownerID: ownerID, peerID: peerID))
+            } else {
+                try encoder.encode(stored).write(
+                    to: messagesURL(ownerID: ownerID, peerID: peerID),
+                    options: [.atomic, .completeFileProtectionUnlessOpen]
+                )
+            }
+            return nil
+        }
+        let updated = ChatMessage(
+            id: message.id,
+            senderId: message.senderId,
+            recipientId: message.recipientId,
+            content: message.content,
+            createdAt: message.createdAt,
+            kindRaw: message.kindRaw,
+            images: remainingImages,
+            voice: message.voice,
+            deliveryStateRaw: message.deliveryStateRaw,
+            uploadIDs: message.uploadIDs,
+            segments: message.segments == nil ? nil : remainingSegments,
+            burnAfterRead: message.burnAfterRead,
+            burnPlaceholderRaw: message.burnPlaceholderRaw,
+            burnedAt: message.burnedAt
+        )
+        stored[index] = updated
+        try encoder.encode(stored).write(
+            to: messagesURL(ownerID: ownerID, peerID: peerID),
+            options: [.atomic, .completeFileProtectionUnlessOpen]
+        )
+        return updated
     }
 
     /// 阅后即焚焚毁落盘：把存着的这封信替换成灰烬占位（正文/段落清空），

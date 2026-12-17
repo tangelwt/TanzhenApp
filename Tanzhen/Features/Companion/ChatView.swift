@@ -65,6 +65,7 @@ struct ChatView: View {
     @State private var messagePendingDeletion: ChatMessage?
     @State private var messagePendingReport: ChatMessage?
     @State private var fullScreenImage: ChatFullScreenImage?
+    @State private var savedPhotoRevision = 0
     @State private var actionError: String?
     @FocusState private var composerFocused: Bool
     @FocusState private var letterBlockFocused: UUID?
@@ -232,7 +233,7 @@ struct ChatView: View {
             ForwardMessageSheet(sourceUserID: profile.id, message: message)
         }
         .fullScreenCover(item: $fullScreenImage) { item in
-            FullScreenChatImageView(image: item.image)
+            chatImageViewer(item)
         }
         .fullScreenCover(item: $readingBurnMessage) { message in
             burnLetterReader(message)
@@ -498,8 +499,10 @@ struct ChatView: View {
                     .padding(.trailing, 64)
                     .frame(minHeight: 54, alignment: .topLeading)
 
-                letterContent(message, isMine: isMine) { image in
-                    fullScreenImage = ChatFullScreenImage(image: image)
+                letterContent(message, isMine: isMine) { image, attachmentID in
+                    fullScreenImage = ChatFullScreenImage(
+                        image: image, message: message, attachmentID: attachmentID
+                    )
                 }
 
                 Text(isMine ? (session.me?.displayName ?? L10n.string("我")) : profile.displayName)
@@ -1010,7 +1013,7 @@ struct ChatView: View {
     private func letterContent(
         _ message: ChatMessage,
         isMine: Bool,
-        onImageTap: @escaping (UIImage) -> Void
+        onImageTap: @escaping (UIImage, String) -> Void
     ) -> some View {
         switch message.kind {
         case .text:
@@ -1062,7 +1065,7 @@ struct ChatView: View {
     private func letterSegmentsContent(
         _ message: ChatMessage,
         isMine: Bool,
-        onImageTap: @escaping (UIImage) -> Void
+        onImageTap: @escaping (UIImage, String) -> Void
     ) -> some View {
         let selectable = !message.isBurnAfterRead
         VStack(alignment: .leading, spacing: Theme.S.md) {
@@ -1638,8 +1641,10 @@ struct ChatView: View {
                     peerID: profile.id,
                     images: message.chatImages,
                     width: 220,
-                    onImageTap: { image in
-                        fullScreenImage = ChatFullScreenImage(image: image)
+                    onImageTap: { image, attachmentID in
+                        fullScreenImage = ChatFullScreenImage(
+                            image: image, message: message, attachmentID: attachmentID
+                        )
                     }
                 )
                     .id("chat-images-\(message.id)")
@@ -2080,6 +2085,40 @@ struct ChatView: View {
             selectedPhotoItems = []
             imageDraftIdentity.reset()
             composerFocused = false
+        }
+    }
+
+    /// 普通慢信图片查看器：分享/收藏（存本地副本进收藏的片刻）/删单图；
+    /// 阅后即焚不走这里（readerFullScreenImage 无动作）。
+    @ViewBuilder
+    private func chatImageViewer(_ item: ChatFullScreenImage) -> some View {
+        if let message = item.message, let attachmentID = item.attachmentID,
+           !message.isBurnAfterRead, let ownerID = session.me?.id {
+            let key = "chat-\(ownerID)-\(profile.id)-\(attachmentID)"
+            FullScreenChatImageView(
+                image: item.image,
+                isFavorite: {
+                    _ = savedPhotoRevision
+                    return SavedPhotosStore.isSaved(key: key, ownerID: ownerID)
+                }(),
+                onToggleFavorite: {
+                    if let data = item.image.jpegData(compressionQuality: 0.9) {
+                        SavedPhotosStore.toggle(key: key, imageData: data, ownerID: ownerID)
+                        savedPhotoRevision += 1
+                    }
+                },
+                onDelete: {
+                    Task {
+                        do {
+                            try await vm.removeImage(message, attachmentID: attachmentID)
+                        } catch {
+                            actionError = error.localizedDescription
+                        }
+                    }
+                }
+            )
+        } else {
+            FullScreenChatImageView(image: item.image)
         }
     }
 
@@ -2741,6 +2780,10 @@ struct PendingVoiceMessage: Identifiable {
 private struct ChatFullScreenImage: Identifiable {
     let id = UUID()
     let image: UIImage
+    /// 普通慢信图片带消息与附件 id，查看器据此收藏/删单图；
+    /// 阅后即焚图片两者皆 nil，查看器不显示分享/收藏/删除。
+    var message: ChatMessage? = nil
+    var attachmentID: String? = nil
 }
 
 struct MediaDraftIdentity: Equatable {
@@ -3011,6 +3054,27 @@ final class ChatVM: ObservableObject {
         }
         try await ChatLocalStore.shared.delete(message, ownerID: ownerID, peerID: profile.id)
         messages.removeAll { $0.id == message.id }
+    }
+
+    /// 删慢信里的一张图片：只删该图，信里还有内容则保留信。
+    func removeImage(_ message: ChatMessage, attachmentID: String) async throws {
+        guard let ownerID else { return }
+        let updated = try await ChatLocalStore.shared.removeImage(
+            messageID: message.id,
+            attachmentID: attachmentID,
+            ownerID: ownerID,
+            peerID: profile.id
+        )
+        ChatImageLoader.evictCachedImages(
+            ownerID: ownerID, peerID: profile.id, attachmentIDs: [attachmentID]
+        )
+        if let updated {
+            if let index = messages.firstIndex(where: { $0.id == message.id }) {
+                messages[index] = updated
+            }
+        } else {
+            messages.removeAll { $0.id == message.id }
+        }
     }
 
     /// 打开一封密封的阅后即焚信：从服务端领取列表里取正文，

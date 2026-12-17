@@ -318,6 +318,86 @@ enum SavedMomentsStore {
     }
 }
 
+/// 收藏的图片（慢信图片等）：本地副本，按账号存 Application Support，
+/// 出现在「收藏的片刻」页；原信删除不影响收藏副本。key 为来源唯一标识，防重复收藏。
+struct SavedPhoto: Identifiable, Codable, Equatable {
+    let id: String
+    let key: String
+    let createdAt: Double
+}
+
+enum SavedPhotosStore {
+    private static func directory(ownerID: Int) -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = base.appendingPathComponent(
+            TanzhenEnvironment.localName("SavedPhotos"), isDirectory: true
+        ).appendingPathComponent(String(ownerID), isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private static func indexURL(ownerID: Int) -> URL {
+        directory(ownerID: ownerID).appendingPathComponent("index.json")
+    }
+
+    static func photos(ownerID: Int) -> [SavedPhoto] {
+        guard let data = try? Data(contentsOf: indexURL(ownerID: ownerID)),
+              let list = try? JSONDecoder().decode([SavedPhoto].self, from: data)
+        else { return [] }
+        return list.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    static func isSaved(key: String, ownerID: Int) -> Bool {
+        photos(ownerID: ownerID).contains { $0.key == key }
+    }
+
+    static func imageData(_ photo: SavedPhoto, ownerID: Int) -> Data? {
+        try? Data(contentsOf: directory(ownerID: ownerID).appendingPathComponent("\(photo.id).jpg"))
+    }
+
+    /// 收藏/取消收藏切换；返回切换后是否已收藏。
+    @discardableResult
+    static func toggle(key: String, imageData: Data, ownerID: Int) -> Bool {
+        var list = photos(ownerID: ownerID)
+        if let index = list.firstIndex(where: { $0.key == key }) {
+            let removed = list.remove(at: index)
+            try? FileManager.default.removeItem(
+                at: directory(ownerID: ownerID).appendingPathComponent("\(removed.id).jpg")
+            )
+            save(list, ownerID: ownerID)
+            return false
+        }
+        let photo = SavedPhoto(
+            id: UUID().uuidString.lowercased(),
+            key: key,
+            createdAt: Date().timeIntervalSince1970 * 1_000
+        )
+        do {
+            try imageData.write(
+                to: directory(ownerID: ownerID).appendingPathComponent("\(photo.id).jpg"),
+                options: [.atomic, .completeFileProtectionUnlessOpen]
+            )
+        } catch { return false }
+        list.insert(photo, at: 0)
+        save(list, ownerID: ownerID)
+        return true
+    }
+
+    static func remove(_ photo: SavedPhoto, ownerID: Int) {
+        var list = photos(ownerID: ownerID)
+        list.removeAll { $0.id == photo.id }
+        try? FileManager.default.removeItem(
+            at: directory(ownerID: ownerID).appendingPathComponent("\(photo.id).jpg")
+        )
+        save(list, ownerID: ownerID)
+    }
+
+    private static func save(_ list: [SavedPhoto], ownerID: Int) {
+        guard let data = try? JSONEncoder().encode(list) else { return }
+        try? data.write(to: indexURL(ownerID: ownerID), options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
+}
+
 /// 遇见静音名单（本地，按账号）：静音后该作者片刻从遇见广场/好友空间隐藏，设置页可取消。
 struct MutedAuthor: Identifiable, Codable, Equatable {
     let id: Int
