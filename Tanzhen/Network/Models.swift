@@ -398,6 +398,123 @@ enum SavedPhotosStore {
     }
 }
 
+/// 慢信自动草稿（本地，无感）：按账号 + 收件人隔离存 Application Support，
+/// 文字段顺序与图片/语音本地文件一并保存；退出或杀进程后进同一收件人
+/// 写信页自动恢复。寄出成功或手动清空后清除。阅后即焚草稿同样只存本地，
+/// 绝不上传。目录文件保护 + 不进备份，与本地快照同一标准。
+struct LetterDraftSegment: Codable, Equatable {
+    enum Kind: String, Codable {
+        case text
+        case image
+        case voice
+    }
+
+    var blockID: String
+    var kind: Kind
+    var text: String? = nil
+    var mediaFile: String? = nil
+    var durationMs: Int? = nil
+}
+
+struct LetterDraft: Codable, Equatable {
+    var segments: [LetterDraftSegment]
+    var burnAfterRead: Bool
+    var assistantUsed: Bool
+    var updatedAt: Double
+
+    /// 有实际内容才值得存：任一媒体段，或任一非空白文字段。
+    var hasContent: Bool {
+        segments.contains { segment in
+            segment.kind != .text
+                || !(segment.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+}
+
+enum LetterDraftStore {
+    private static func directory(ownerID: Int, peerID: Int) -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return base.appendingPathComponent(
+            TanzhenEnvironment.localName("LetterDrafts"), isDirectory: true
+        ).appendingPathComponent(String(ownerID), isDirectory: true)
+        .appendingPathComponent(String(peerID), isDirectory: true)
+    }
+
+    private static func indexURL(ownerID: Int, peerID: Int) -> URL {
+        directory(ownerID: ownerID, peerID: peerID).appendingPathComponent("draft.json")
+    }
+
+    static func load(ownerID: Int, peerID: Int) -> LetterDraft? {
+        guard ownerID > 0, peerID > 0,
+              let data = try? Data(contentsOf: indexURL(ownerID: ownerID, peerID: peerID)),
+              let draft = try? JSONDecoder().decode(LetterDraft.self, from: data),
+              draft.hasContent
+        else { return nil }
+        return draft
+    }
+
+    static func mediaData(fileName: String, ownerID: Int, peerID: Int) -> Data? {
+        // 只认本目录内的纯文件名，防路径穿越。
+        guard !fileName.contains("/"), !fileName.contains("..") else { return nil }
+        return try? Data(
+            contentsOf: directory(ownerID: ownerID, peerID: peerID)
+                .appendingPathComponent(fileName)
+        )
+    }
+
+    /// 保存草稿与媒体文件；无实际内容等同清除（手动删光即清）。
+    /// media 以文件名 -> 数据传入；已存在且大小相同的文件不重写，
+    /// 不再被引用的旧媒体文件顺手清掉。
+    static func save(
+        _ draft: LetterDraft,
+        media: [String: Data],
+        ownerID: Int,
+        peerID: Int
+    ) {
+        guard ownerID > 0, peerID > 0 else { return }
+        guard draft.hasContent else {
+            clear(ownerID: ownerID, peerID: peerID)
+            return
+        }
+        let dir = directory(ownerID: ownerID, peerID: peerID)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: dir.path
+        )
+        var protectedDirectory = dir
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? protectedDirectory.setResourceValues(values)
+
+        for (fileName, data) in media {
+            guard !fileName.contains("/"), !fileName.contains("..") else { continue }
+            let url = dir.appendingPathComponent(fileName)
+            let existingSize = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int
+            if existingSize == data.count { continue }
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+        }
+        let referenced = Set(media.keys).union(["draft.json"])
+        if let files = try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: nil
+        ) {
+            for url in files where !referenced.contains(url.lastPathComponent) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        guard let data = try? JSONEncoder().encode(draft) else { return }
+        try? data.write(
+            to: indexURL(ownerID: ownerID, peerID: peerID),
+            options: [.atomic, .completeFileProtectionUnlessOpen]
+        )
+    }
+
+    static func clear(ownerID: Int, peerID: Int) {
+        guard ownerID > 0, peerID > 0 else { return }
+        try? FileManager.default.removeItem(at: directory(ownerID: ownerID, peerID: peerID))
+    }
+}
+
 /// 遇见静音名单（本地，按账号）：静音后该作者片刻从遇见广场/好友空间隐藏，设置页可取消。
 struct MutedAuthor: Identifiable, Codable, Equatable {
     let id: Int

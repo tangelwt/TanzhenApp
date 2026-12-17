@@ -43,6 +43,13 @@ struct ChatView: View {
     /// 写信页先安静展示整幅信纸，点信纸开始写才出现按键排。
     @State private var letterComposerActivated = false
     @State private var letterBlocks: [LetterDraftBlock] = [LetterDraftBlock(text: "")]
+    /// 自动草稿：恢复尝试完成前绝不保存，避免初始空信纸覆盖已存草稿。
+    @State private var letterDraftRestored = false
+    @State private var letterDraftSaveTask: Task<Void, Never>?
+    /// 寄出/不再同频/拉黑后禁止再存，防止退出时的 flush 把已清草稿写回。
+    @State private var letterDraftSuppressed = false
+    /// 入口预填文案（如提意见引导语）；有已存草稿时以草稿为准。
+    private let initialDraftText: String
     /// 写信页「阅后即焚」勾选，默认关；寄出成功后复位。
     @State private var letterBurnAfterRead = false
     /// 这封草稿是否已经过 AI 助手：先润色后勾焚毁时要在小字里如实说明。
@@ -73,6 +80,7 @@ struct ChatView: View {
     init(profile: PublicProfile, focusComposerOnAppear: Bool = false, initialDraft: String = "") {
         self.profile = profile
         self.focusComposerOnAppear = focusComposerOnAppear
+        self.initialDraftText = initialDraft
         if !initialDraft.isEmpty {
             _letterBlocks = State(initialValue: [LetterDraftBlock(text: initialDraft)])
         }
@@ -299,8 +307,24 @@ struct ChatView: View {
             guard !items.isEmpty else { return }
             Task { await appendPhotoItems(items) }
         }
+        // 自动草稿：内容一变就防抖存本地，无提示无入口；删光即清。
+        .onChange(of: letterDraftSignature) { _, _ in
+            scheduleLetterDraftSave()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { flushLetterDraftSave() }
+        }
+        .onChange(of: showLetterComposer) { _, visible in
+            // 寄出后在同一页再写下一封：解除寄出时的保存抑制。
+            if visible { letterDraftSuppressed = false }
+        }
+        .onChange(of: session.me?.id) { _, ownerID in
+            // 账号信息晚到时补一次草稿恢复，恢复前不保存。
+            if let ownerID { restoreLetterDraft(ownerID: ownerID) }
+        }
         .task {
             guard let ownerID = session.me?.id else { return }
+            restoreLetterDraft(ownerID: ownerID)
             await vm.load(ownerID: ownerID)
         }
         .task(id: scenePhase) {
@@ -318,7 +342,10 @@ struct ChatView: View {
                 await vm.refresh(ownerID: ownerID)
             }
         }
-        .onDisappear { voicePlayer.stop() }
+        .onDisappear {
+            voicePlayer.stop()
+            flushLetterDraftSave()
+        }
         .task {
             // 邮件式入口已在 init 直达写信页；只有气泡形态需要聚焦输入框。
             guard focusComposerOnAppear, presentation == .bubble else { return }
@@ -2090,9 +2117,139 @@ struct ChatView: View {
         imageDraftIdentity.reset()
     }
 
+    // MARK: - 慢信自动草稿（无感：无提示、无入口，只存本地）
+
+    private var letterDraftSignature: String {
+        var parts = letterBlocks.map { block -> String in
+            if let text = block.text { return "t:\(block.id):\(text)" }
+            if block.image != nil { return "i:\(block.id)" }
+            if let voice = block.voice { return "v:\(block.id):\(voice.durationMs)" }
+            return "e:\(block.id)"
+        }
+        parts.append("burn:\(letterBurnAfterRead)")
+        parts.append("ai:\(letterAssistantUsed)")
+        return parts.joined(separator: "|")
+    }
+
+    private func restoreLetterDraft(ownerID: Int) {
+        guard !letterDraftRestored else { return }
+        letterDraftRestored = true
+        guard presentation == .letter,
+              let draft = LetterDraftStore.load(ownerID: ownerID, peerID: profile.id)
+        else { return }
+        // 恢复只覆盖未动过的初始信纸（空或入口预填），不吞用户刚打的字。
+        let untouched = letterBlocks.count == 1
+            && letterBlocks.first?.image == nil && letterBlocks.first?.voice == nil
+            && (letterBlocks.first?.text == "" || letterBlocks.first?.text == initialDraftText)
+        guard untouched else { return }
+        var blocks: [LetterDraftBlock] = []
+        for segment in draft.segments {
+            let blockID = UUID(uuidString: segment.blockID) ?? UUID()
+            switch segment.kind {
+            case .text:
+                blocks.append(LetterDraftBlock(id: blockID, text: segment.text ?? ""))
+            case .image:
+                guard let file = segment.mediaFile,
+                      let data = LetterDraftStore.mediaData(
+                          fileName: file, ownerID: ownerID, peerID: profile.id
+                      ),
+                      let image = UIImage(data: data)
+                else { continue }
+                blocks.append(LetterDraftBlock(
+                    id: blockID, image: PendingChatImage(data: data, image: image)
+                ))
+            case .voice:
+                guard let file = segment.mediaFile,
+                      let data = LetterDraftStore.mediaData(
+                          fileName: file, ownerID: ownerID, peerID: profile.id
+                      )
+                else { continue }
+                blocks.append(LetterDraftBlock(
+                    id: blockID,
+                    voice: PendingVoiceMessage(data: data, durationMs: segment.durationMs ?? 0)
+                ))
+            }
+        }
+        guard blocks.contains(where: { block in
+            block.image != nil || block.voice != nil
+                || !(block.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) else { return }
+        if blocks.last?.text == nil { blocks.append(LetterDraftBlock(text: "")) }
+        letterBlocks = blocks
+        letterBurnAfterRead = draft.burnAfterRead
+        letterAssistantUsed = draft.assistantUsed
+    }
+
+    private func scheduleLetterDraftSave() {
+        guard letterDraftRestored, !letterDraftSuppressed, presentation == .letter else { return }
+        letterDraftSaveTask?.cancel()
+        letterDraftSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            saveLetterDraftNow()
+        }
+    }
+
+    private func flushLetterDraftSave() {
+        guard letterDraftRestored, !letterDraftSuppressed, presentation == .letter else { return }
+        letterDraftSaveTask?.cancel()
+        saveLetterDraftNow()
+    }
+
+    private func saveLetterDraftNow() {
+        guard let ownerID = session.me?.id else { return }
+        var segments: [LetterDraftSegment] = []
+        var media: [String: Data] = [:]
+        for block in letterBlocks {
+            if let text = block.text {
+                segments.append(LetterDraftSegment(
+                    blockID: block.id.uuidString, kind: .text, text: text
+                ))
+            } else if let image = block.image {
+                let file = "\(block.id.uuidString.lowercased()).jpg"
+                media[file] = image.data
+                segments.append(LetterDraftSegment(
+                    blockID: block.id.uuidString, kind: .image, mediaFile: file
+                ))
+            } else if let voice = block.voice {
+                let file = "\(block.id.uuidString.lowercased()).m4a"
+                media[file] = voice.data
+                segments.append(LetterDraftSegment(
+                    blockID: block.id.uuidString, kind: .voice,
+                    mediaFile: file, durationMs: voice.durationMs
+                ))
+            }
+        }
+        // 入口预填引导语未改动时不算草稿，避免每次进来都存一份假草稿；
+        // 用户一旦编辑或加媒体，签名变化后正常保存。
+        let untouchedPrefill = !initialDraftText.isEmpty
+            && segments.count == 1
+            && segments.first?.kind == .text
+            && segments.first?.text == initialDraftText
+            && !letterBurnAfterRead && !letterAssistantUsed
+        if untouchedPrefill { return }
+        LetterDraftStore.save(
+            LetterDraft(
+                segments: segments,
+                burnAfterRead: letterBurnAfterRead,
+                assistantUsed: letterAssistantUsed,
+                updatedAt: Date().timeIntervalSince1970
+            ),
+            media: media,
+            ownerID: ownerID,
+            peerID: profile.id
+        )
+    }
+
     private func sendComposerContent() async {
         if presentation == .letter {
             if await vm.sendLetter(letterBlocks, burnAfterRead: letterBurnAfterRead) {
+                // 寄出成功清草稿（含阅后即焚草稿的本地副本）。
+                letterDraftSuppressed = true
+                letterDraftSaveTask?.cancel()
+                if let ownerID = session.me?.id {
+                    LetterDraftStore.clear(ownerID: ownerID, peerID: profile.id)
+                }
                 letterBlocks = [LetterDraftBlock(text: "")]
                 letterBurnAfterRead = false
                 letterAssistantUsed = false
@@ -2198,7 +2355,10 @@ struct ChatView: View {
     private func endCompanion() async {
         do {
             try await API.shared.removeCompanion(userId: profile.id)
+            letterDraftSuppressed = true
+            letterDraftSaveTask?.cancel()
             if let ownerID = session.me?.id {
+                LetterDraftStore.clear(ownerID: ownerID, peerID: profile.id)
                 await ChatLocalStore.shared.removeConversation(ownerID: ownerID, peerID: profile.id)
                 await ContentSnapshotStore.shared.removeUser(
                     ownerID: ownerID,
@@ -2216,7 +2376,10 @@ struct ChatView: View {
     private func block() async {
         do {
             try await API.shared.block(userId: profile.id)
+            letterDraftSuppressed = true
+            letterDraftSaveTask?.cancel()
             if let ownerID = session.me?.id {
+                LetterDraftStore.clear(ownerID: ownerID, peerID: profile.id)
                 await ChatLocalStore.shared.removeConversation(ownerID: ownerID, peerID: profile.id)
             }
             dismiss()
@@ -2817,14 +2980,18 @@ private struct LetterTextEditor: UIViewRepresentable {
 
 /// 写信草稿的一段：文字 / 图片 / 语音三选一，数组顺序即信中顺序。
 struct LetterDraftBlock: Identifiable {
-    let id = UUID()
+    let id: UUID
     var text: String?
     var image: PendingChatImage?
     var voice: PendingVoiceMessage?
 
-    init(text: String) { self.text = text }
-    init(image: PendingChatImage) { self.image = image }
-    init(voice: PendingVoiceMessage) { self.voice = voice }
+    init(text: String) { id = UUID(); self.text = text }
+    init(image: PendingChatImage) { id = UUID(); self.image = image }
+    init(voice: PendingVoiceMessage) { id = UUID(); self.voice = voice }
+    // 自动草稿恢复时保留原 id，媒体文件名与段一一对应、不漂移。
+    init(id: UUID, text: String) { self.id = id; self.text = text }
+    init(id: UUID, image: PendingChatImage) { self.id = id; self.image = image }
+    init(id: UUID, voice: PendingVoiceMessage) { self.id = id; self.voice = voice }
 }
 
 struct PendingVoiceMessage: Identifiable {
