@@ -235,7 +235,7 @@ struct PublicProfileView: View {
     private func identity(_ profile: PublicProfile) -> some View {
         VStack(spacing: Theme.S.sm) {
             Text(profile.displayName)
-                .font(.system(.title, design: .serif, weight: .semibold))
+                .font(.system(.title, design: .serif, weight: Theme.F.usesLatinFonts ? .semibold : .medium))
                 .foregroundStyle(Theme.C.text)
                 .accessibilityAddTraits(.isHeader)
 

@@ -241,7 +241,7 @@ struct ProfileView: View {
         // 设计稿 .weather：#f9f2e8、圆角 21、内边距 18/14/14、居中衬线 19 提问。
         return VStack(spacing: 0) {
             Text("如果今天的心情是一种天气，会是什么？")
-                .font(.system(.title3, design: .serif, weight: .semibold))
+                .font(.system(.title3, design: .serif, weight: Theme.F.usesLatinFonts ? .semibold : .regular))
                 .foregroundStyle(Theme.C.text)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)

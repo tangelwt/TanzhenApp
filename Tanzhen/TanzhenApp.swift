@@ -35,11 +35,11 @@ struct TanzhenApp: App {
         navigation.shadowColor = border
         navigation.titleTextAttributes = [
             .foregroundColor: primary,
-            .font: roundedFont(size: 17, weight: .semibold, textStyle: .headline)
+            .font: roundedFont(size: 17, weight: Theme.F.usesLatinFonts ? .semibold : .medium, textStyle: .headline)
         ]
         navigation.largeTitleTextAttributes = [
             .foregroundColor: primary,
-            .font: roundedFont(size: 32, weight: .bold, textStyle: .largeTitle)
+            .font: roundedFont(size: 32, weight: Theme.F.usesLatinFonts ? .bold : .medium, textStyle: .largeTitle)
         ]
         UINavigationBar.appearance().standardAppearance = navigation
         UINavigationBar.appearance().scrollEdgeAppearance = navigation

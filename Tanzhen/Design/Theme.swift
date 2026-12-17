@@ -84,7 +84,7 @@ enum Theme {
 
     enum F {
         // 中文界面沿用系统字体，拉丁界面使用与设计稿相同的标题、正文字体。
-        private static let usesLatinFonts = Bundle.main.preferredLocalizations.first == "en"
+        static let usesLatinFonts = Bundle.main.preferredLocalizations.first == "en"
 
         static let brand      = serif(.title3, size: 20, weight: .semibold)
         static let title      = serif(.title2, size: 24, weight: .semibold)
@@ -98,12 +98,20 @@ enum Theme {
         static let question   = serif(.title3, size: 21, weight: .semibold) // .question-text
 
         private static func serif(_ style: Font.TextStyle, size: CGFloat, weight: Font.Weight) -> Font {
-            guard usesLatinFonts else { return .system(style, design: .serif, weight: weight) }
+            // 中文回退系统宋体，semibold 显得粗重：大标题最多 medium，其余 regular；英文 Lora 不变。
+            guard usesLatinFonts else {
+                let zhWeight: Font.Weight = weight == .semibold || weight == .bold ? (size >= 24 ? .medium : .regular) : weight
+                return .system(style, design: .serif, weight: zhWeight)
+            }
             return .custom("Lora-Regular", size: size, relativeTo: style).weight(weight)
         }
 
         private static func sans(_ style: Font.TextStyle, size: CGFloat, weight: Font.Weight = .regular) -> Font {
-            guard usesLatinFonts else { return .system(style, weight: weight) }
+            // 中文正文保持 regular 不加粗（按钮 semibold 保留可读性）；英文不变。
+            guard usesLatinFonts else {
+                let zhWeight: Font.Weight = (weight == .medium && size >= 16) ? .regular : weight
+                return .system(style, weight: zhWeight)
+            }
             return .custom("DMSans-9ptRegular", size: size, relativeTo: style).weight(weight)
         }
     }
@@ -376,7 +384,7 @@ struct WatercolorBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(.title2, design: .serif, weight: .semibold))
+                .font(.system(.title2, design: .serif, weight: Theme.F.usesLatinFonts ? .semibold : .medium))
                 .foregroundStyle(Color(hex: 0x443222))
                 .fixedSize(horizontal: false, vertical: true)
             if let subtitle {
