@@ -3,6 +3,7 @@ import UIKit
 
 @main
 struct TanzhenApp: App {
+    @UIApplicationDelegateAdaptor(TanzhenAppDelegate.self) private var appDelegate
     @StateObject private var session = Session()
 
     init() {

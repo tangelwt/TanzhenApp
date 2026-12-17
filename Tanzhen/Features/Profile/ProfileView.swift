@@ -424,6 +424,8 @@ private struct CornerSettingsView: View {
                         .card(padding: Theme.S.md)
                         .padding(.bottom, Theme.S.md)
                 }
+                pushCard
+                    .padding(.bottom, Theme.S.md)
                 mutedCard
                 docsCard
                     .padding(.top, Theme.S.md)
@@ -437,6 +439,31 @@ private struct CornerSettingsView: View {
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $doc) { DocView(kind: $0) }
+    }
+
+    /// 温和推送开关：只提醒慢信与同频邀请，无红点、不带正文。
+    private var pushCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Theme.S.md) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("温和提醒")
+                        .font(Theme.F.name)
+                        .foregroundStyle(Theme.C.text)
+                    Text("只在收到慢信或同频邀请时提醒一次，不带内容，没有红点。")
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.textMuted)
+                }
+                Spacer(minLength: 0)
+                Toggle("", isOn: Binding(
+                    get: { PushManager.shared.isEnabled },
+                    set: { PushManager.shared.setEnabled($0) }
+                ))
+                .labelsHidden()
+                .tint(Theme.C.accent)
+            }
+            .padding(Theme.S.lg)
+        }
+        .card(padding: 0)
     }
 
     /// 遇见静音名单：静音的人片刻不在遇见出现，可在这里取消。

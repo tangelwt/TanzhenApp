@@ -306,6 +306,17 @@ actor API {
 
     var isSignedIn: Bool { TokenStore.token != nil }
 
+    // MARK: - 温和推送
+
+    func registerPushToken(_ token: String, environment: String) async throws {
+        _ = try await raw("/api/devices/push-token", method: "POST",
+                          body: ["token": token, "environment": environment])
+    }
+
+    func unregisterPushToken() async throws {
+        _ = try await raw("/api/devices/push-token", method: "DELETE")
+    }
+
     // MARK: - 我
 
     func me() async throws -> Me {

@@ -67,7 +67,7 @@ struct MessagesView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
         }
-        .task(id: session.me?.id) { await reload() }
+        .task(id: session.me?.id) { PushManager.shared.askGentlyIfNeeded(); await reload() }
     }
 
     private var visibleConversations: [Conversation] {

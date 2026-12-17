@@ -406,6 +406,7 @@ final class CompanionVM: ObservableObject {
         do {
             if acceptedProfile != nil {
                 try await API.shared.acceptCompanion(userId: userId)
+                PushManager.shared.askGentlyIfNeeded()
             } else {
                 try await API.shared.cancelCompanionInvitation(userId: userId)
             }
