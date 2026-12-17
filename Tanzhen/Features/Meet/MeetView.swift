@@ -16,7 +16,8 @@ struct MeetView: View {
     @State private var currentDay = Date()
     /// 0 = 广场（公开片刻），1 = 好友空间（仅同频好友可见的片刻）。
     @State private var segment = 0
-    @State private var dailyQuestionPostID: Int?
+    /// 横幅点进去的提问历史；带上当天这道题，接口失败时回退它的单题详情。
+    @State private var dailyQuestionHistory: DailyQuestion?
 
     var body: some View {
         NavigationStack {
@@ -26,7 +27,7 @@ struct MeetView: View {
                         pausedContent
                             .padding(.top, Theme.S.sm)
                     } else {
-                        SlowQuestionBanner { daily in dailyQuestionPostID = daily.id }
+                        SlowQuestionBanner { daily in dailyQuestionHistory = daily }
                         SlowSubnav(titles: ["广场", "好友空间"], selection: $segment)
                             .padding(.top, 14)
                         momentPool
@@ -60,8 +61,8 @@ struct MeetView: View {
                     Task { await reload() }
                 }
             }
-            .navigationDestination(item: $dailyQuestionPostID) { postID in
-                PostDetailView(postId: postID, source: .encounter, focusReplyOnAppear: false)
+            .navigationDestination(item: $dailyQuestionHistory) { daily in
+                DailyQuestionHistoryView(fallback: daily, isGuest: false, onReply: nil)
             }
             .navigationDestination(item: $resumedReply) { reply in
                 if reply.intent.isEmpty {
@@ -258,19 +259,17 @@ struct GuestEncounterView: View {
     @State private var loading = true
     @State private var failed = false
     @State private var loadGeneration = 0
-    @State private var dailyQuestion: DailyQuestion?
+    /// 横幅点进去的提问历史；游客列表只含向访客开放的题。
+    @State private var dailyQuestionHistory: DailyQuestion?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     SlowQuestionBanner { daily in
-                        // 游客遵守现有可见规则：作者开放才进详情看回应，否则走注册回应流程。
-                        if daily.guestVisible {
-                            dailyQuestion = daily
-                        } else {
-                            onReply(daily.id)
-                        }
+                        // 游客也先看历史列表（只含开放题）；今天这道未开放时，
+                        // 列表页仍留注册回应入口，不把人直接推去注册。
+                        dailyQuestionHistory = daily
                     }
                     .padding(.bottom, Theme.S.sm)
 
@@ -308,8 +307,8 @@ struct GuestEncounterView: View {
                 }
             }
         }
-        .navigationDestination(item: $dailyQuestion) { daily in
-            GuestDailyQuestionView(daily: daily, onReply: onReply)
+        .navigationDestination(item: $dailyQuestionHistory) { daily in
+            DailyQuestionHistoryView(fallback: daily, isGuest: true, onReply: onReply)
         }
         .task(id: scenePhase) {
             if scenePhase == .active { await load() }
@@ -953,6 +952,256 @@ private final class EncounterVM: ObservableObject {
 
 
 extension DailyQuestion: Identifiable {}
+
+/// 每日一问提问历史：横幅点进来，最新在上，点某道题进现有帖子详情。
+/// 接口失败（或登录用户拿到空列表）时原地回退横幅当天这道题的单题详情，
+/// 与改版前行为一致，不把人留在错误页。游客列表只含向访客开放的题；
+/// 今天这道未开放时，页首留注册回应入口。
+private struct DailyQuestionHistoryView: View {
+    let fallback: DailyQuestion
+    let isGuest: Bool
+    let onReply: ((Int) -> Void)?
+
+    @State private var posts: [DailyQuestion]?
+    @State private var fellBack = false
+    @State private var loadGeneration = 0
+
+    var body: some View {
+        Group {
+            if fellBack {
+                fallbackContent
+            } else if let posts {
+                historyList(posts)
+            } else {
+                ZStack {
+                    Theme.C.bg.ignoresSafeArea()
+                    ProgressView()
+                }
+                .navigationTitle("每日一问")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .task { await load() }
+    }
+
+    private func historyList(_ posts: [DailyQuestion]) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Theme.S.md) {
+                VStack(alignment: .leading, spacing: Theme.S.xs) {
+                    Label("慢客厅 · 每日一问", systemImage: "sunset")
+                        .font(Theme.F.caption.weight(.semibold))
+                        .foregroundStyle(Theme.C.accentDeep)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("以前的问题也在这里，慢慢翻。")
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.textMuted)
+                }
+                .padding(.bottom, Theme.S.xs)
+
+                if isGuest, !fallback.guestVisible {
+                    todayReplyCard
+                }
+
+                if posts.isEmpty {
+                    Text("暂时还没有向访客开放的往期问题。")
+                        .font(Theme.F.body)
+                        .foregroundStyle(Theme.C.textSoft)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .card()
+                } else {
+                    ForEach(Array(posts.enumerated()), id: \.offset) { index, post in
+                        NavigationLink {
+                            destination(for: post)
+                        } label: {
+                            row(post, isLatest: index == 0)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, Theme.S.screenH)
+            .padding(.vertical, Theme.S.lg)
+            .padding(.bottom, Theme.S.huge)
+        }
+        .background(Theme.C.bg.ignoresSafeArea())
+        .refreshable { await load() }
+        .navigationTitle("每日一问")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ post: DailyQuestion, isLatest: Bool) -> some View {
+        HStack(spacing: Theme.S.md) {
+            DailyQuestionThumbnail(post: post)
+
+            VStack(alignment: .leading, spacing: Theme.S.sm) {
+                HStack(alignment: .top, spacing: Theme.S.sm) {
+                    Text(post.displayQuestion)
+                        .font(Theme.F.name)
+                        .foregroundStyle(Theme.C.text)
+                        .lineSpacing(3)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if isLatest {
+                        Text("最新")
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.accentDeep)
+                            .padding(.vertical, 2)
+                            .padding(.horizontal, 7)
+                            .background(Theme.C.tint)
+                            .clipShape(Capsule())
+                            .fixedSize()
+                    }
+                }
+
+                HStack(spacing: Theme.S.lg) {
+                    Text(post.date.formatted(date: .abbreviated, time: .omitted))
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                    Label(
+                        L10n.format("回应 %lld", Int64(post.responseCount)),
+                        systemImage: "bubble.left"
+                    )
+                    .font(Theme.F.tiny)
+                    .foregroundStyle(Theme.C.accent)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.C.textDecorative)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(padding: Theme.S.md)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            L10n.format(
+                "%@，%@，回应 %lld 条",
+                post.displayQuestion,
+                post.date.formatted(date: .abbreviated, time: .omitted),
+                Int64(post.responseCount)
+            )
+        )
+    }
+
+    /// 游客看不到今天这道题的回应时，仍能从这里走注册回应流程。
+    private var todayReplyCard: some View {
+        VStack(alignment: .leading, spacing: Theme.S.sm) {
+            Text("今天的问题")
+                .font(Theme.F.tiny.weight(.semibold))
+                .foregroundStyle(Theme.C.accentDeep)
+            Text(fallback.displayQuestion)
+                .font(Theme.F.name)
+                .foregroundStyle(Theme.C.text)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { onReply?(fallback.id) } label: {
+                Label("回应", systemImage: "bubble.left").reactionChip(active: false)
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.S.lg)
+        .background(Theme.C.tint.opacity(0.55))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.R.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.R.card, style: .continuous)
+                .stroke(Theme.C.border, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var fallbackContent: some View {
+        if isGuest {
+            if fallback.guestVisible {
+                GuestDailyQuestionView(daily: fallback, onReply: onReply ?? { _ in })
+            } else {
+                ScrollView {
+                    todayReplyCard
+                        .padding(.horizontal, Theme.S.screenH)
+                        .padding(.vertical, Theme.S.lg)
+                }
+                .background(Theme.C.bg.ignoresSafeArea())
+                .navigationTitle("每日一问")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        } else {
+            PostDetailView(postId: fallback.id, source: .encounter, focusReplyOnAppear: false)
+        }
+    }
+
+    @ViewBuilder
+    private func destination(for post: DailyQuestion) -> some View {
+        if isGuest {
+            GuestDailyQuestionView(daily: post, onReply: onReply ?? { _ in })
+        } else {
+            PostDetailView(postId: post.id, source: .encounter, focusReplyOnAppear: false)
+        }
+    }
+
+    private func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        do {
+            let fetched = try await API.shared.dailyQuestions()
+            guard generation == loadGeneration, !Task.isCancelled else { return }
+            if fetched.isEmpty, posts?.isEmpty != false, !isGuest || fallback.guestVisible {
+                // 横幅明明有题、列表却空：按接口异常处理，回退单题详情。
+                // 游客且今天未开放时空列表是正常状态，留在列表页。
+                fellBack = true
+            } else if !fetched.isEmpty || posts == nil {
+                posts = fetched
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
+            // 已有列表时刷新失败不打断阅读；首次失败回退单题详情。
+            if posts == nil { fellBack = true }
+        }
+    }
+}
+
+/// 历史行底图缩略：与横幅同一套取图规则（开放走游客接口，否则带凭证）。
+private struct DailyQuestionThumbnail: View {
+    let post: DailyQuestion
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Theme.C.tint
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: "sunset")
+                    .font(.system(size: 20, weight: .light))
+                    .foregroundStyle(Theme.C.accentDeep.opacity(0.65))
+            }
+        }
+        .frame(width: 72, height: 72)
+        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityHidden(true)
+        .task(id: post.id) { await load() }
+    }
+
+    private func load() async {
+        guard let imageID = post.bannerImageID else { return }
+        let data = post.guestVisible
+            ? try? await API.shared.guestPostImage(postID: post.id, imageID: imageID)
+            : try? await API.shared.postImageData(postID: post.id, imageID: imageID)
+        guard !Task.isCancelled, let data,
+              let decoded = TanzhenImageDecoder.decode(data, maximumPixelSize: 320)
+        else { return }
+        image = decoded
+    }
+}
 
 /// 游客看每日一问详情：只读回应，回应走注册流程。
 private struct GuestDailyQuestionView: View {

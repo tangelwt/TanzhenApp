@@ -46,6 +46,7 @@
 		B1DE00012E4A5C6D7E8F9001 /* PostVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F9002 /* PostVideo.swift */; };
 		B1DE00012E4A5C6D7E8F9003 /* AssistantPolishSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F9004 /* AssistantPolishSheet.swift */; };
 		B1DE00012E4A5C6D7E8F9005 /* VideoAssistantTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F9006 /* VideoAssistantTests.swift */; };
+		B1DE00012E4A5C6D7E8F9007 /* DailyQuestionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F9008 /* DailyQuestionTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -101,6 +102,7 @@
 		B1DE00012E4A5C6D7E8F9002 /* PostVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostVideo.swift; sourceTree = "<group>"; };
 		B1DE00012E4A5C6D7E8F9004 /* AssistantPolishSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantPolishSheet.swift; sourceTree = "<group>"; };
 		B1DE00012E4A5C6D7E8F9006 /* VideoAssistantTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoAssistantTests.swift; sourceTree = "<group>"; };
+		B1DE00012E4A5C6D7E8F9008 /* DailyQuestionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyQuestionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -120,6 +122,7 @@
 			children = (
 				38D2B3563567C8189E263DD0 /* ChatMediaTests.swift */,
 				B1DE00012E4A5C6D7E8F9006 /* VideoAssistantTests.swift */,
+				B1DE00012E4A5C6D7E8F9008 /* DailyQuestionTests.swift */,
 				EBA435E0920DF5447A2CC710 /* TanzhenLinkTests.swift */,
 			);
 			path = TanzhenTests;
@@ -402,6 +405,7 @@
 			files = (
 				BC300FC2956AD1DAED6761F3 /* ChatMediaTests.swift in Sources */,
 				B1DE00012E4A5C6D7E8F9005 /* VideoAssistantTests.swift in Sources */,
+				B1DE00012E4A5C6D7E8F9007 /* DailyQuestionTests.swift in Sources */,
 				188F9584D447B9E4158D0618 /* TanzhenLinkTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

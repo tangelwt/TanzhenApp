@@ -166,7 +166,8 @@ enum DailyDeviceValue {
 }
 
 /// 每日一问横幅：慢客厅专属空间。优先显示官方账号当天的问题，
-/// 点 Answer 进入该帖看回应；无官方题时回退静态轮换题。
+/// 点击进入提问历史列表（最新在上，再点某道题看回应）；
+/// 无官方题时回退静态轮换题，不可点。
 struct SlowQuestionBanner: View {
     var onAnswer: ((DailyQuestion) -> Void)? = nil
     @Environment(\.scenePhase) private var scenePhase
@@ -206,7 +207,7 @@ struct SlowQuestionBanner: View {
                 Button {
                     onAnswer?(daily)
                 } label: {
-                    Label("Answer", systemImage: "bubble.left")
+                    Label("往期问题", systemImage: "clock.arrow.circlepath")
                         .font(Theme.F.caption.weight(.semibold))
                         .foregroundStyle(Theme.C.accentDeep)
                         .padding(.vertical, 6)
@@ -215,7 +216,7 @@ struct SlowQuestionBanner: View {
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("回答每日一问，查看大家的回应")
+                .accessibilityLabel("查看每日一问往期问题")
             }
         }
         .padding(Theme.S.xl)

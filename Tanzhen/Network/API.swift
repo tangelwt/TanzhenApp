@@ -855,6 +855,13 @@ actor API {
         return try await request("/api/daily-question", as: Payload.self).post
     }
 
+    /// 每日一问历史：最新在上。带凭证（有则带、无则游客），
+    /// 游客服务端只返回 guest_visible 的题。
+    func dailyQuestions() async throws -> [DailyQuestion] {
+        let posts = try await request("/api/daily-questions", as: DailyQuestionList.self).posts
+        return DailyQuestion.newestFirst(posts)
+    }
+
     func guestPostDetail(postID: Int) async throws -> GuestPostDetail {
         try await request("/api/guest/posts/\(postID)", authorized: false, as: GuestPostDetail.self)
     }

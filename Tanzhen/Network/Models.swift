@@ -210,7 +210,8 @@ struct GuestMoment: Identifiable, Decodable, Equatable {
     var date: Date { Date(timeIntervalSince1970: createdAt / 1_000) }
 }
 
-/// 每日一问：慢客厅专属空间，横幅数据来自官方账号最新标记帖。
+/// 每日一问：慢客厅专属空间，横幅数据来自官方账号最新标记帖，
+/// 历史列表来自 GET /api/daily-questions（同字段，images 另带 url，客户端不用）。
 struct DailyQuestion: Decodable, Equatable {
     let id: Int
     let question: String
@@ -219,6 +220,7 @@ struct DailyQuestion: Decodable, Equatable {
     let guestVisible: Bool
     let responseCount: Int
     /// 横幅底图（图题结合）：服务端按可见规则下发，游客未开放时为空。
+    /// 图片仍走带凭证/游客图片接口按 id 读取，不直接用下发的 url。
     let images: [PostImage]?
     let imageURL: String?
     enum CodingKeys: String, CodingKey {
@@ -228,7 +230,49 @@ struct DailyQuestion: Decodable, Equatable {
         case responseCount = "response_count"
         case imageURL = "image_url"
     }
+
+    /// 除 id 外都容缺：某一道旧题少个字段不该让整个历史列表回退。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        question = try c.decodeIfPresent(String.self, forKey: .question) ?? ""
+        content = try c.decodeIfPresent(String.self, forKey: .content) ?? ""
+        createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? 0
+        guestVisible = try c.decodeIfPresent(Bool.self, forKey: .guestVisible) ?? false
+        responseCount = try c.decodeIfPresent(Int.self, forKey: .responseCount) ?? 0
+        images = try c.decodeIfPresent([PostImage].self, forKey: .images)
+        imageURL = try c.decodeIfPresent(String.self, forKey: .imageURL)
+    }
+
     var bannerImageID: Int? { images?.first?.id }
+
+    /// 服务端当前使用毫秒时间戳；兼容秒级。
+    var date: Date {
+        Date(timeIntervalSince1970: createdAt > 10_000_000_000 ? createdAt / 1000 : createdAt)
+    }
+
+    /// 列表与横幅显示的问题：question 为空时退回正文第一行。
+    var displayQuestion: String {
+        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        let firstLine = content
+            .split(whereSeparator: \.isNewline)
+            .first
+            .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        return firstLine.isEmpty ? L10n.string("每日一问") : firstLine
+    }
+
+    /// 历史列表最新在上。服务端已倒序，这里再排一次防旧数据乱序。
+    static func newestFirst(_ posts: [DailyQuestion]) -> [DailyQuestion] {
+        posts.sorted {
+            $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.id > $1.id
+        }
+    }
+}
+
+/// GET /api/daily-questions 的响应。游客只含 guest_visible 的题。
+struct DailyQuestionList: Decodable {
+    let posts: [DailyQuestion]
 }
 
 struct GuestPostDetail: Decodable {
