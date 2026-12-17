@@ -566,8 +566,14 @@ private struct GuestMomentImage: View {
             }
         }
         .task(id: imageID) {
-            guard let data = try? await API.shared.guestPostImage(postID: postID, imageID: imageID), !Task.isCancelled else { return }
-            image = TanzhenImageDecoder.decode(data, maximumPixelSize: 1_024)
+            if let cached = PostImageRepository.cachedImage(postID: postID, imageID: imageID) {
+                image = cached
+                return
+            }
+            guard let loaded = try? await PostImageRepository.shared.image(
+                postID: postID, imageID: imageID, guestVisible: true
+            ), !Task.isCancelled else { return }
+            image = loaded
         }
     }
 }
@@ -1452,13 +1458,14 @@ private struct DailyQuestionBannerImage: View {
 
     private func load() async {
         guard let imageID = post.bannerImageID else { return }
-        let data = post.guestVisible
-            ? try? await API.shared.guestPostImage(postID: post.id, imageID: imageID)
-            : try? await API.shared.postImageData(postID: post.id, imageID: imageID)
-        guard !Task.isCancelled, let data,
-              let decoded = TanzhenImageDecoder.decode(data, maximumPixelSize: 1_024)
-        else { return }
-        image = decoded
+        if let cached = PostImageRepository.cachedImage(postID: post.id, imageID: imageID) {
+            image = cached
+            return
+        }
+        guard let loaded = try? await PostImageRepository.shared.image(
+            postID: post.id, imageID: imageID, guestVisible: post.guestVisible
+        ), !Task.isCancelled else { return }
+        image = loaded
     }
 }
 

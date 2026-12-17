@@ -249,9 +249,13 @@ struct PostVideoView: View {
 
     private func loadPoster() async {
         guard poster == nil, video.hasPoster != false else { return }
-        guard let data = try? await API.shared.postVideoPosterData(postID: postID, videoID: video.id),
+        if let cached = PostImageRepository.cachedVideoPoster(postID: postID, videoID: video.id) {
+            poster = cached
+            return
+        }
+        guard let loaded = try? await PostImageRepository.shared.videoPoster(postID: postID, videoID: video.id),
               !Task.isCancelled else { return }
-        poster = UIImage(data: data)
+        poster = loaded
     }
 }
 

@@ -288,13 +288,14 @@ struct SlowQuestionBanner: View {
             bannerImage = nil
             return
         }
-        // 游客开放走游客图片接口；未开放时只有登录用户能拿到图，走带凭证接口。
-        let data = daily.guestVisible
-            ? try? await API.shared.guestPostImage(postID: daily.id, imageID: imageID)
-            : try? await API.shared.postImageData(postID: daily.id, imageID: imageID)
-        guard !Task.isCancelled, self.daily?.id == daily.id,
-              let data, let image = TanzhenImageDecoder.decode(data, maximumPixelSize: 1_280)
-        else { return }
+        // 统一走图片缓存（内存+磁盘）：重进页面同步命中，不再重新下载闪烁。
+        if let cached = PostImageRepository.cachedImage(postID: daily.id, imageID: imageID) {
+            bannerImage = cached
+            return
+        }
+        guard let image = try? await PostImageRepository.shared.image(
+            postID: daily.id, imageID: imageID, guestVisible: daily.guestVisible
+        ), !Task.isCancelled, self.daily?.id == daily.id else { return }
         bannerImage = image
     }
 }

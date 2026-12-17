@@ -242,7 +242,7 @@ enum PostImageDiskCache {
     }
 }
 
-private actor PostImageRepository {
+actor PostImageRepository {
     static let shared = PostImageRepository()
 
     private let cacheDirectory: URL
@@ -255,7 +255,12 @@ private actor PostImageRepository {
         cacheDirectory = directory
     }
 
-    func image(postID: Int, imageID: Int) async throws -> UIImage {
+    /// 内存同步命中：视图初始化时直接拿到图，不闪占位/默认图。
+    nonisolated static func cachedImage(postID: Int, imageID: Int) -> UIImage? {
+        postImageMemoryCache.object(forKey: key(postID: postID, imageID: imageID) as NSString)
+    }
+
+    func image(postID: Int, imageID: Int, guestVisible: Bool = false) async throws -> UIImage {
         let key = Self.key(postID: postID, imageID: imageID)
         if let cached = postImageMemoryCache.object(forKey: key as NSString) {
             return cached
@@ -270,7 +275,9 @@ private actor PostImageRepository {
                 return image
             }
 
-            let data = try await API.shared.postImageData(postID: postID, imageID: imageID)
+            let data = guestVisible
+                ? try await API.shared.guestPostImage(postID: postID, imageID: imageID)
+                : try await API.shared.postImageData(postID: postID, imageID: imageID)
             guard let image = TanzhenImageDecoder.decode(data, maximumPixelSize: 2_560) else {
                 throw APIError.decoding
             }
@@ -292,6 +299,34 @@ private actor PostImageRepository {
             loads[key] = nil
             throw error
         }
+    }
+
+    func videoPoster(postID: Int, videoID: Int) async throws -> UIImage {
+        let key = "poster-\(postID)-\(videoID)"
+        if let cached = postImageMemoryCache.object(forKey: key as NSString) { return cached }
+        if let load = loads[key] { return try await load.value }
+        let fileURL = PostImageDiskCache.currentURL(forKey: key, in: cacheDirectory)
+        let load = Task {
+            if let image = PostImageDiskCache.image(forKey: key, in: cacheDirectory) { return image }
+            let data = try await API.shared.postVideoPosterData(postID: postID, videoID: videoID)
+            guard let image = TanzhenImageDecoder.decode(data, maximumPixelSize: 1_280) else {
+                throw APIError.decoding
+            }
+            try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+            return image
+        }
+        loads[key] = load
+        do {
+            let image = try await load.value
+            postImageMemoryCache.setObject(image, forKey: key as NSString,
+                                           cost: TanzhenImageDecoder.memoryCost(of: image))
+            loads[key] = nil
+            return image
+        } catch { loads[key] = nil; throw error }
+    }
+
+    nonisolated static func cachedVideoPoster(postID: Int, videoID: Int) -> UIImage? {
+        postImageMemoryCache.object(forKey: "poster-\(postID)-\(videoID)" as NSString)
     }
 
     nonisolated static func key(postID: Int, imageID: Int) -> String {
