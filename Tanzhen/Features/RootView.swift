@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @EnvironmentObject var session: Session
@@ -124,22 +125,33 @@ struct MainTabView: View {
                 selectedTab = .profile
                 showingRecognitionCard = true
             }
-                .tabItem { Label("遇见", systemImage: selectedTab == .meet ? "leaf.fill" : "leaf") }
+                .tabItem { Label { Text("遇见") } icon: { tabIcon(selected: selectedTab == .meet, outline: "leaf", filled: "leaf.fill") } }
                 .tag(AppTab.meet)
 
             CompanionView()
-                .tabItem { Label("同频", systemImage: selectedTab == .companions ? "person.2.fill" : "person.2") }
+                .tabItem { Label { Text("同频") } icon: { tabIcon(selected: selectedTab == .companions, outline: "person.2", filled: "person.2.fill") } }
                 .tag(AppTab.companions)
 
             MessagesView(selectedTab: $selectedTab)
-                .tabItem { Label("慢信", systemImage: selectedTab == .messages ? "envelope.fill" : "envelope") }
+                .tabItem { Label { Text("慢信") } icon: { tabIcon(selected: selectedTab == .messages, outline: "envelope", filled: "envelope.fill") } }
                 .tag(AppTab.messages)
 
             ProfileView(showingRecognitionCard: $showingRecognitionCard)
-                .tabItem { Label("我的角落", systemImage: selectedTab == .profile ? "person.fill" : "person") }
+                .tabItem { Label { Text("我的角落") } icon: { tabIcon(selected: selectedTab == .profile, outline: "person", filled: "person.fill") } }
                 .tag(AppTab.profile)
         }
         .tint(Theme.C.clay)
         .environment(\.symbolVariants, .none)
+    }
+
+    /// iOS 26 液态玻璃 TabBar 会把 SF Symbol 自动换成实心变体，symbolVariants .none 压不住。
+    /// 把描边符号渲染成定色图片喂给 tabItem，系统不再做变体替换：未选中黑色空心，选中橙色实心。
+    private func tabIcon(selected: Bool, outline: String, filled: String) -> Image {
+        let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
+        let name = selected ? filled : outline
+        let color = selected ? UIColor(Theme.C.clay) : UIColor.black
+        let image = UIImage(systemName: name, withConfiguration: config)?
+            .withTintColor(color, renderingMode: .alwaysOriginal)
+        return Image(uiImage: image ?? UIImage())
     }
 }
