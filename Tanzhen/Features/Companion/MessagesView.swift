@@ -14,6 +14,19 @@ struct MessagesView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .center) {
+                        SlowPageTitle(title: "慢信")
+                        Spacer(minLength: Theme.S.sm)
+                        Button {
+                            showingWritePicker = true
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                        }
+                        .orangeToolbarButton(circle: true)
+                        .accessibilityLabel("写一封慢信")
+                    }
+                    .frame(minHeight: 59)
+                    .padding(.bottom, 6)
                     WatercolorBanner(
                         artwork: "WatercolorEmptyLetters",
                         title: "准备好时\n再回就好。"
@@ -48,22 +61,11 @@ struct MessagesView: View {
             .tabScrollMargins()
             .refreshable { await reload() }
             .tabBackdrop()
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showingWritePicker = true
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .orangeToolbarButton(circle: true)
-                    .accessibilityLabel("写一封慢信")
-                }
-            }
             .sheet(isPresented: $showingWritePicker) {
                 WriteLetterPickerSheet()
             }
-            .navigationTitle("慢信")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
         }
         .task(id: session.me?.id) { await reload() }
     }

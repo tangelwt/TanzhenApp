@@ -340,6 +340,25 @@ struct WatercolorEmptyState<Actions: View>: View {
     }
 }
 
+/// 四主页统一标题：左对齐 32pt 衬线大标题 + 右上橙色小叶 sprig（设计稿 Encounter/Companions/Slow letters/Me 同一元素）。
+struct SlowPageTitle: View {
+    let title: String
+    var body: some View {
+        HStack(alignment: .top, spacing: 7) {
+            Text(L10n.string(title))
+                .font(.system(size: 32, design: .serif, weight: .medium))
+                .foregroundStyle(Theme.C.text)
+                .accessibilityAddTraits(.isHeader)
+            Image(systemName: "leaf.fill")
+                .font(.system(size: 15))
+                .foregroundStyle(Color(hex: 0xD78151))
+                .rotationEffect(.degrees(24))
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// 设计稿 .subnav：16.5pt 文字页签 + 陶土橙手绘感下划线，高 48、间距 24。
 struct SlowSubnav: View {
     let titles: [String]

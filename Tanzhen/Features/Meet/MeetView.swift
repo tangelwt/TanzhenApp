@@ -26,6 +26,20 @@ struct MeetView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .center) {
+                        SlowPageTitle(title: "遇见")
+                        Spacer(minLength: Theme.S.sm)
+                        Button {
+                            composing = true
+                        } label: {
+                            Label("写片刻", systemImage: "square.and.pencil")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .orangeToolbarButton()
+                        .accessibilityLabel("写下一段片刻")
+                    }
+                    .frame(minHeight: 59)
+                    .padding(.bottom, 6)
                     if encounterIsPaused {
                         pausedContent
                             .padding(.top, Theme.S.sm)
@@ -58,20 +72,8 @@ struct MeetView: View {
             .tabScrollMargins()
             .refreshable { await reload() }
             .tabBackdrop()
-            .navigationTitle("遇见")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        composing = true
-                    } label: {
-                        Label("写片刻", systemImage: "square.and.pencil")
-                            .labelStyle(.titleAndIcon)
-                    }
-                    .orangeToolbarButton()
-                    .accessibilityLabel("写下一段片刻")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingFormatFilter) {
                 formatFilterSheet
                     .presentationDetents([.height(340)])
@@ -387,6 +389,14 @@ struct GuestEncounterView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .center) {
+                        SlowPageTitle(title: "遇见")
+                        Spacer(minLength: Theme.S.sm)
+                        Button("注册或登录", action: onSignIn)
+                            .orangeToolbarButton()
+                    }
+                    .frame(minHeight: 59)
+                    .padding(.bottom, 6)
                     SlowQuestionBanner { daily in
                         // 游客也先看历史列表（只含开放题）；今天这道未开放时，
                         // 列表页仍留注册回应入口，不把人直接推去注册。
@@ -419,14 +429,8 @@ struct GuestEncounterView: View {
             }
             .background(Theme.C.bg.ignoresSafeArea())
             .refreshable { await load() }
-            .navigationTitle("遇见")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("注册或登录", action: onSignIn)
-                        .orangeToolbarButton()
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .navigationDestination(item: $dailyQuestionHistory) { daily in
             DailyQuestionHistoryView(fallback: daily, isGuest: true, onReply: onReply)

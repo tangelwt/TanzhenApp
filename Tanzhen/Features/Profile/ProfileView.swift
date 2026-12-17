@@ -169,18 +169,7 @@ struct ProfileView: View {
     // 设计稿红圈：左对齐 32pt 衬线标题 + 橙色小叶 sprig，右上角两条杠进设置。
     private var cornerTitleBar: some View {
         HStack(alignment: .center) {
-            HStack(alignment: .top, spacing: 7) {
-                Text("我的角落")
-                    .font(.system(size: 32, design: .serif, weight: .medium))
-                    .foregroundStyle(Theme.C.text)
-                    .accessibilityAddTraits(.isHeader)
-                Image(systemName: "leaf.fill")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color(hex: 0xD78151))
-                    .rotationEffect(.degrees(24))
-                    .padding(.top, 2)
-                    .accessibilityHidden(true)
-            }
+            SlowPageTitle(title: "我的角落")
             Spacer(minLength: Theme.S.sm)
             NavigationLink {
                 CornerSettingsView(

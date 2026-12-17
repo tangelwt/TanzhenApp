@@ -22,6 +22,19 @@ struct CompanionView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: Theme.S.md) {
+                HStack(alignment: .center) {
+                    SlowPageTitle(title: "同频")
+                    Spacer(minLength: Theme.S.sm)
+                    Button {
+                        showingAdd = true
+                    } label: {
+                        Image(systemName: "person.badge.plus")
+                    }
+                    .orangeToolbarButton(circle: true)
+                    .accessibilityLabel("添加同频")
+                }
+                .frame(minHeight: 59)
+                .padding(.horizontal, Theme.S.screenH)
                 sectionPicker
                     .padding(.horizontal, Theme.S.screenH)
 
@@ -51,19 +64,8 @@ struct CompanionView: View {
             }
             .padding(.top, Theme.S.sm)
             .tabBackdrop()
-            .navigationTitle("同频")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showingAdd = true
-                    } label: {
-                        Image(systemName: "person.badge.plus")
-                    }
-                    .orangeToolbarButton(circle: true)
-                    .accessibilityLabel("添加同频")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingAdd, onDismiss: refresh) {
                 AddCompanionView()
             }
