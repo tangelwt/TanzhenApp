@@ -147,7 +147,7 @@ struct MainTabView: View {
     /// iOS 26 液态玻璃 TabBar 会把 SF Symbol 自动换成实心变体，symbolVariants .none 压不住。
     /// 把描边符号渲染成定色图片喂给 tabItem，系统不再做变体替换：未选中黑色空心，选中橙色实心。
     private func tabIcon(selected: Bool, outline: String, filled: String) -> Image {
-        let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
+        let config = UIImage.SymbolConfiguration(pointSize: 17.5, weight: .regular)
         let name = selected ? filled : outline
         let color = selected ? UIColor(Theme.C.clay) : UIColor.black
         let image = UIImage(systemName: name, withConfiguration: config)?
