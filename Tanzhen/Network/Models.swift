@@ -218,12 +218,17 @@ struct DailyQuestion: Decodable, Equatable {
     let createdAt: Double
     let guestVisible: Bool
     let responseCount: Int
+    /// 横幅底图（图题结合）：服务端按可见规则下发，游客未开放时为空。
+    let images: [PostImage]?
+    let imageURL: String?
     enum CodingKeys: String, CodingKey {
-        case id, question, content
+        case id, question, content, images
         case createdAt = "created_at"
         case guestVisible = "guest_visible"
         case responseCount = "response_count"
+        case imageURL = "image_url"
     }
+    var bannerImageID: Int? { images?.first?.id }
 }
 
 struct GuestPostDetail: Decodable {

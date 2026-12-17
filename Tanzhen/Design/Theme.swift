@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// 第一版设计稿：偏白暖奶油纸面 + 陶土橙；绿色只留给心情天气小图标一类极小点缀。
 /// 色值对照 tanzhen-design-review/v1/src/index.css。
@@ -171,6 +172,7 @@ struct SlowQuestionBanner: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var today = Date()
     @State private var daily: DailyQuestion?
+    @State private var bannerImage: UIImage?
 
     private static let questions = [
         "今天有什么小小的善意留在了你心里？",
@@ -220,19 +222,28 @@ struct SlowQuestionBanner: View {
         .frame(maxWidth: .infinity, minHeight: 194, alignment: .topLeading)
         .background {
             GeometryReader { proxy in
-                Image("WatercolorSlowQuestion")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
-                    .clipped()
-                    .overlay {
-                        LinearGradient(
-                            colors: [paper.opacity(0.72), paper.opacity(0.42), paper.opacity(0.10)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
+                Group {
+                    if let bannerImage {
+                        // 图题结合：运营图作底，裁切填满 + 柔和遮罩保文字可读。
+                        Image(uiImage: bannerImage)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        Image("WatercolorSlowQuestion")
+                            .resizable()
+                            .scaledToFill()
                     }
-                    .accessibilityHidden(true)
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
+                .clipped()
+                .overlay {
+                    LinearGradient(
+                        colors: [paper.opacity(0.78), paper.opacity(0.48), paper.opacity(0.14)],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                }
+                .accessibilityHidden(true)
             }
             .background(paper)
         }
@@ -257,7 +268,23 @@ struct SlowQuestionBanner: View {
     private func loadDaily() async {
         if let fetched = try? await API.shared.dailyQuestion() {
             daily = fetched
+            await loadBannerImage(for: fetched)
         }
+    }
+
+    private func loadBannerImage(for daily: DailyQuestion) async {
+        guard let imageID = daily.bannerImageID else {
+            bannerImage = nil
+            return
+        }
+        // 游客开放走游客图片接口；未开放时只有登录用户能拿到图，走带凭证接口。
+        let data = daily.guestVisible
+            ? try? await API.shared.guestPostImage(postID: daily.id, imageID: imageID)
+            : try? await API.shared.postImageData(postID: daily.id, imageID: imageID)
+        guard !Task.isCancelled, self.daily?.id == daily.id,
+              let data, let image = TanzhenImageDecoder.decode(data, maximumPixelSize: 1_280)
+        else { return }
+        bannerImage = image
     }
 }
 

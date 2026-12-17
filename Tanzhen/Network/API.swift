@@ -842,7 +842,8 @@ actor API {
 
     func dailyQuestion() async throws -> DailyQuestion? {
         struct Payload: Decodable { let post: DailyQuestion? }
-        return try await request("/api/daily-question", authorized: false, as: Payload.self).post
+        // 带凭证（有则带、无则游客）：登录用户可取横幅图，游客仅开放时有图。
+        return try await request("/api/daily-question", as: Payload.self).post
     }
 
     func guestPostDetail(postID: Int) async throws -> GuestPostDetail {
