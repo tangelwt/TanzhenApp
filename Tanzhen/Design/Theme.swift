@@ -9,7 +9,7 @@ enum Theme {
     // MARK: - 颜色
 
     enum C {
-        static let bg              = Color(hex: 0xFFFDF9) // --paper
+        static let bg              = Color(hex: 0xFFFEFC) // --paper
         static let tabBacking      = Color(hex: 0xFFFCF5) // 玻璃导航下的暖色衬底
         static let surface         = Color(hex: 0xFFFCF5)
         static let surfaceMuted    = Color(hex: 0xF5F1EB) // .field
