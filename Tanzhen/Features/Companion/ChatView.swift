@@ -472,7 +472,7 @@ struct ChatView: View {
             .padding(.top, 20)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isMine ? Color(hex: 0xF9F3E8) : Theme.C.surface)
+            .background(isMine ? Theme.C.chatIncoming : Theme.C.surface)
             .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
@@ -1138,7 +1138,7 @@ struct ChatView: View {
                 .padding(.top, 20)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(hex: 0xF9F3E8))
+                .background(Theme.C.chatIncoming)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)

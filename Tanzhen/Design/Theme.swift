@@ -12,7 +12,7 @@ enum Theme {
         static let bg              = Color(hex: 0xFFFDF9) // --paper
         static let tabBacking      = Color(hex: 0xFFFCF5) // 玻璃导航下的暖色衬底
         static let surface         = Color(hex: 0xFFFCF5)
-        static let surfaceMuted    = Color(hex: 0xF5F1EB) // .field
+        static let surfaceMuted    = Color(hex: 0xFBF8F1) // .field 提白（原 F5F1EB 大面积偏黄）
         static let text            = Color(hex: 0x332F29)
         static let textSoft        = Color(hex: 0x665F56) // .trait p
         static let textMuted       = Color(hex: 0x847E74) // --color-muted
@@ -22,18 +22,18 @@ enum Theme {
         static let tint            = Color(hex: 0xFBE4D6) // --tint，浅橙底（今日已满等）
         static let accentDeep      = Color(hex: 0x934527) // .question-label
         static let secondaryText   = Color(hex: 0x984A2F) // .secondary 文字
-        static let weatherSurface  = Color(hex: 0xF9F2E8) // .weather
+        static let weatherSurface  = Color(hex: 0xFDF9F1) // .weather 提白（原 F9F2E8）
         static let accent          = Color(hex: 0xBF603D) // --color-accent
         static let accentBtn       = terra
-        static let accentSoft      = Color(hex: 0xF9EEE4) // .secondary
+        static let accentSoft      = Color(hex: 0xFBF3EA) // .secondary 提白（原 F9EEE4）
         static let accentMuted     = Color(hex: 0xF8DCCA) // 选中标签底
         static let accentDisabled  = Color(hex: 0xE9DED2) // .primary:disabled
         static let leaf            = Color(hex: 0x566943) // 仅极小点缀（标签/心情）
         static let leafSoft        = Color(hex: 0xE9EEDF)
         static let onAccent        = Color.white
-        static let fieldSurface    = Color(hex: 0xF4F0EA) // .reply-bar label
+        static let fieldSurface    = Color(hex: 0xFAF6EF) // .reply-bar label 提白（原 F4F0EA）
         static let chatOutgoing    = accentBtn
-        static let chatIncoming    = Color(hex: 0xF9F3E8) // .stationery
+        static let chatIncoming    = Color(hex: 0xFDF9F0) // .stationery 提白（原 F9F3E8）
         static let toastBackground = text
         static let toastForeground = Color.white
         static let border          = Color(hex: 0xECE7DF) // --rule
@@ -190,7 +190,7 @@ struct SlowQuestionBanner: View {
     }
 
     var body: some View {
-        let paper = Color(hex: 0xFAE8CC) // .question 底
+        let paper = Color(hex: 0xFCF0DA) // .question 底 提白（原 FAE8CC）
 
         VStack(alignment: .leading, spacing: 11) {
             Label(daily == nil ? "慢慢一问" : "慢客厅 · 每日一问", systemImage: "sunset")
@@ -406,7 +406,7 @@ struct WatercolorBanner: View {
                     }
                     .accessibilityHidden(true)
             }
-            .background(Color(hex: 0xFAE8CC))
+            .background(Color(hex: 0xFCF0DA))
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.R.card, style: .continuous))
         .onAppear {
