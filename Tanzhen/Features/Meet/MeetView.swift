@@ -1276,12 +1276,7 @@ private struct DailyQuestionHistoryView: View {
                         .card()
                 } else {
                     ForEach(Array(posts.enumerated()), id: \.offset) { index, post in
-                        NavigationLink {
-                            destination(for: post)
-                        } label: {
-                            row(post, isLatest: index == 0)
-                        }
-                        .buttonStyle(.plain)
+                        spread(post, isLatest: index == 0)
                     }
                 }
             }
@@ -1295,64 +1290,81 @@ private struct DailyQuestionHistoryView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func row(_ post: DailyQuestion, isLatest: Bool) -> some View {
-        HStack(spacing: Theme.S.md) {
-            DailyQuestionThumbnail(post: post)
+    /// 每日一问铺开呈现：与广场帖子同一版式——作者行、问题正文、
+    /// 整幅配图、回应行、底部分隔线，不折叠成列表行。
+    private func spread(_ post: DailyQuestion, isLatest: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Theme.S.md) {
+            HStack(spacing: Theme.S.md) {
+                ZStack {
+                    Theme.C.tint
+                    Image(systemName: "sunset")
+                        .font(.system(size: 17, weight: .light))
+                        .foregroundStyle(Theme.C.accentDeep)
+                }
+                .frame(width: 40, height: 40)
+                .clipShape(Circle())
+                .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: Theme.S.sm) {
-                HStack(alignment: .top, spacing: Theme.S.sm) {
-                    Text(post.displayQuestion)
+                VStack(alignment: .leading, spacing: Theme.S.xs) {
+                    Text("慢客厅")
                         .font(Theme.F.name)
                         .foregroundStyle(Theme.C.text)
-                        .lineSpacing(3)
-                        .textSelection(.enabled)
-                        .lineLimit(3)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if isLatest {
-                        Text("最新")
-                            .font(Theme.F.tiny)
-                            .foregroundStyle(Theme.C.accentDeep)
-                            .padding(.vertical, 2)
-                            .padding(.horizontal, 7)
-                            .background(Theme.C.tint)
-                            .clipShape(Capsule())
-                            .fixedSize()
-                    }
-                }
-
-                HStack(spacing: Theme.S.lg) {
                     Text(post.date.formatted(date: .abbreviated, time: .omitted))
                         .font(Theme.F.tiny)
                         .foregroundStyle(Theme.C.textMuted)
-                    Label(
-                        L10n.format("回应 %lld", Int64(post.responseCount)),
-                        systemImage: "bubble.left"
-                    )
-                    .font(Theme.F.tiny)
-                    .foregroundStyle(Theme.C.accent)
+                }
+
+                Spacer(minLength: 0)
+
+                if isLatest {
+                    Text("最新")
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.accentDeep)
+                        .padding(.vertical, 2)
+                        .padding(.horizontal, 7)
+                        .background(Theme.C.tint)
+                        .clipShape(Capsule())
+                        .fixedSize()
                 }
             }
 
-            Spacer(minLength: 0)
+            Text(post.displayQuestion)
+                .font(Theme.F.body)
+                .foregroundStyle(Theme.C.text)
+                .lineSpacing(Theme.bodyLineSpacing)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
 
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.C.textDecorative)
-                .accessibilityHidden(true)
+            if post.bannerImageID != nil {
+                NavigationLink {
+                    destination(for: post)
+                } label: {
+                    DailyQuestionBannerImage(post: post)
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 24) {
+                NavigationLink {
+                    destination(for: post)
+                } label: {
+                    Label(
+                        post.responseCount > 0
+                            ? L10n.format("回应 %lld", Int64(post.responseCount))
+                            : L10n.string("回应"),
+                        systemImage: "bubble.left"
+                    )
+                    .reactionChip(active: post.responseCount > 0)
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 0)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card(padding: Theme.S.md)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            L10n.format(
-                "%@，%@，回应 %lld 条",
-                post.displayQuestion,
-                post.date.formatted(date: .abbreviated, time: .omitted),
-                Int64(post.responseCount)
-            )
-        )
+        .padding(.top, 19)
+        .padding(.bottom, 6)
+        .overlay(alignment: .bottom) { PostRule() }
     }
 
     /// 游客看不到今天这道题的回应时，仍能从这里走注册回应流程。
@@ -1434,8 +1446,9 @@ private struct DailyQuestionHistoryView: View {
     }
 }
 
-/// 历史行底图缩略：与横幅同一套取图规则（开放走游客接口，否则带凭证）。
-private struct DailyQuestionThumbnail: View {
+/// 每日一问整幅配图：与广场帖子媒体同一长方形裁切（350×193），
+/// 取图规则与横幅一致（开放走游客接口，否则带凭证）。
+private struct DailyQuestionBannerImage: View {
     let post: DailyQuestion
     @State private var image: UIImage?
 
@@ -1448,14 +1461,16 @@ private struct DailyQuestionThumbnail: View {
                     .scaledToFill()
             } else {
                 Image(systemName: "sunset")
-                    .font(.system(size: 20, weight: .light))
+                    .font(.system(size: 24, weight: .light))
                     .foregroundStyle(Theme.C.accentDeep.opacity(0.65))
             }
         }
-        .frame(width: 72, height: 72)
+        .frame(maxWidth: .infinity)
+        .aspectRatio(350.0 / 193.0, contentMode: .fit)
         .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityHidden(true)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityLabel("每日一问配图")
         .task(id: post.id) { await load() }
     }
 
@@ -1465,7 +1480,7 @@ private struct DailyQuestionThumbnail: View {
             ? try? await API.shared.guestPostImage(postID: post.id, imageID: imageID)
             : try? await API.shared.postImageData(postID: post.id, imageID: imageID)
         guard !Task.isCancelled, let data,
-              let decoded = TanzhenImageDecoder.decode(data, maximumPixelSize: 320)
+              let decoded = TanzhenImageDecoder.decode(data, maximumPixelSize: 1_024)
         else { return }
         image = decoded
     }
