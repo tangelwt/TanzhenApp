@@ -754,16 +754,21 @@ actor API {
 
     func report(message: ChatMessage, from userId: Int, reason: String) async throws {
         guard userId > 0 else { throw APIError.server("这个人不在了") }
-        _ = try await raw(
-            "/api/messages/\(userId)/report",
-            method: "POST",
-            body: [
-                "messageId": message.id,
-                "kind": message.kind.rawValue,
-                "content": message.content,
-                "reason": reason,
-            ]
-        )
+        var body: [String: Any] = [
+            "messageId": message.id,
+            "kind": message.kind.rawValue,
+            "content": message.kind == .letter ? message.letterText : message.content,
+            "reason": reason,
+        ]
+        if message.kind == .letter {
+            body["segments"] = message.letterSegments.map { segment -> [String: Any] in
+                var item: [String: Any] = ["type": segment.type]
+                if let text = segment.text { item["text"] = text }
+                if let id = segment.id { item["id"] = id }
+                return item
+            }
+        }
+        _ = try await raw("/api/messages/\(userId)/report", method: "POST", body: body)
     }
 
     // MARK: - 同频
