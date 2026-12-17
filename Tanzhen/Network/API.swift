@@ -12,36 +12,6 @@ enum AssistantPolishMode: String {
     case polish
     /// 根据用户主动填写的上下文，想一句开口的话。
     case opener
-    /// 道歉修复：承担、不找借口、不要求立刻原谅。
-    case apology
-    /// 温柔拒绝：清楚设边界，温和坚定。
-    case boundary
-    /// 感谢回应：真诚克制，不制造亏欠。
-    case gratitude
-    /// 慢慢邀约：约见面/继续聊，不施压。
-    case invitation
-
-    var title: String {
-        switch self {
-        case .polish: return "润色草稿"
-        case .opener: return "想开口"
-        case .apology: return "道歉修复"
-        case .boundary: return "温柔拒绝"
-        case .gratitude: return "感谢回应"
-        case .invitation: return "慢慢邀约"
-        }
-    }
-
-    var hint: String {
-        switch self {
-        case .polish: return "把你写好的话放这里，我帮你顺一顺，意思不变。"
-        case .opener: return "简单说说你想聊什么，或对方刚说了什么。只填你愿意分享的，不必写全。"
-        case .apology: return "简单说说发生了什么、你想为什么道歉。不用写全，只填你愿意分享的。"
-        case .boundary: return "说说你想拒绝什么、你的界限在哪里。我帮你说得温和又清楚。"
-        case .gratitude: return "说说对方做了什么、你心里怎么想。我帮你把感谢说得真诚克制。"
-        case .invitation: return "说说你想约什么、或想继续聊什么。我帮你邀约得不施压。"
-        }
-    }
 }
 
 /// POST /api/assistant/polish 的响应。
@@ -725,7 +695,7 @@ actor API {
     func assistantPolish(mode: AssistantPolishMode, text: String) async throws -> AssistantPolishResult {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            throw APIError.server(mode == .polish ? "先写一点草稿，我再帮你润色" : "先简单说说情况，我再帮你想怎么说")
+            throw APIError.server(mode == .polish ? "先写一点草稿，我再帮你润色" : "先简单说说你想聊什么")
         }
         // 第三方模型生成需要时间，给足超时，避免 10 秒默认超时误杀。
         return try await request(
