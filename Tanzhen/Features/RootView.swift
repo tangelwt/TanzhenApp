@@ -124,21 +124,22 @@ struct MainTabView: View {
                 selectedTab = .profile
                 showingRecognitionCard = true
             }
-                .tabItem { Label("遇见", systemImage: "safari") }
+                .tabItem { Label("遇见", systemImage: selectedTab == .meet ? "leaf.fill" : "leaf") }
                 .tag(AppTab.meet)
 
             CompanionView()
-                .tabItem { Label("同频", systemImage: "person.2") }
+                .tabItem { Label("同频", systemImage: selectedTab == .companions ? "person.2.fill" : "person.2") }
                 .tag(AppTab.companions)
 
             MessagesView(selectedTab: $selectedTab)
-                .tabItem { Label("慢信", systemImage: "envelope") }
+                .tabItem { Label("慢信", systemImage: selectedTab == .messages ? "envelope.fill" : "envelope") }
                 .tag(AppTab.messages)
 
             ProfileView(showingRecognitionCard: $showingRecognitionCard)
-                .tabItem { Label("我的角落", systemImage: "person") }
+                .tabItem { Label("我的角落", systemImage: selectedTab == .profile ? "person.fill" : "person") }
                 .tag(AppTab.profile)
         }
         .tint(Theme.C.clay)
+        .environment(\.symbolVariants, .none)
     }
 }

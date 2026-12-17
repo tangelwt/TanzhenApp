@@ -840,6 +840,15 @@ actor API {
         try await request("/api/encounters", as: PostList.self).posts
     }
 
+    func dailyQuestion() async throws -> DailyQuestion? {
+        struct Payload: Decodable { let post: DailyQuestion? }
+        return try await request("/api/daily-question", authorized: false, as: Payload.self).post
+    }
+
+    func guestPostDetail(postID: Int) async throws -> GuestPostDetail {
+        try await request("/api/guest/posts/\(postID)", authorized: false, as: GuestPostDetail.self)
+    }
+
     func guestMoments() async throws -> [GuestMoment] {
         struct GuestFeed: Decodable { let posts: [GuestMoment] }
         return try await request("/api/guest/meet", authorized: false, as: GuestFeed.self).posts

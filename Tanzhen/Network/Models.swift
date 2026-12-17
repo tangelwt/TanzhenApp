@@ -210,6 +210,42 @@ struct GuestMoment: Identifiable, Decodable, Equatable {
     var date: Date { Date(timeIntervalSince1970: createdAt / 1_000) }
 }
 
+/// 每日一问：慢客厅专属空间，横幅数据来自官方账号最新标记帖。
+struct DailyQuestion: Decodable, Equatable {
+    let id: Int
+    let question: String
+    let content: String
+    let createdAt: Double
+    let guestVisible: Bool
+    let responseCount: Int
+    enum CodingKeys: String, CodingKey {
+        case id, question, content
+        case createdAt = "created_at"
+        case guestVisible = "guest_visible"
+        case responseCount = "response_count"
+    }
+}
+
+struct GuestPostDetail: Decodable {
+    let post: GuestMoment
+    let responses: [GuestResponse]
+}
+
+struct GuestResponse: Identifiable, Decodable, Equatable {
+    let id: Int
+    let message: String?
+    let createdAt: Double
+    let authorNickname: String?
+    let authorAvatarID: String?
+    enum CodingKeys: String, CodingKey {
+        case id, message
+        case createdAt = "created_at"
+        case authorNickname = "author_nickname"
+        case authorAvatarID = "author_avatar_id"
+    }
+    var date: Date { Date(timeIntervalSince1970: createdAt / 1_000) }
+}
+
 enum SavedMomentsStore {
     static let storageKey = "tanzhen.savedMomentsByUser"
 

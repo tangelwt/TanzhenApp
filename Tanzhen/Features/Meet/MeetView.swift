@@ -16,6 +16,7 @@ struct MeetView: View {
     @State private var currentDay = Date()
     /// 0 = 广场（公开片刻），1 = 好友空间（仅同频好友可见的片刻）。
     @State private var segment = 0
+    @State private var dailyQuestionPostID: Int?
 
     var body: some View {
         NavigationStack {
@@ -25,7 +26,7 @@ struct MeetView: View {
                         pausedContent
                             .padding(.top, Theme.S.sm)
                     } else {
-                        SlowQuestionBanner()
+                        SlowQuestionBanner { daily in dailyQuestionPostID = daily.id }
                         SlowSubnav(titles: ["广场", "好友空间"], selection: $segment)
                             .padding(.top, 14)
                         momentPool
@@ -58,6 +59,9 @@ struct MeetView: View {
                 ComposeView(defaultMood: nil) {
                     Task { await reload() }
                 }
+            }
+            .navigationDestination(item: $dailyQuestionPostID) { postID in
+                PostDetailView(postId: postID, source: .encounter, focusReplyOnAppear: false)
             }
             .navigationDestination(item: $resumedReply) { reply in
                 if reply.intent.isEmpty {
@@ -254,13 +258,21 @@ struct GuestEncounterView: View {
     @State private var loading = true
     @State private var failed = false
     @State private var loadGeneration = 0
+    @State private var dailyQuestion: DailyQuestion?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    SlowQuestionBanner()
-                        .padding(.bottom, Theme.S.sm)
+                    SlowQuestionBanner { daily in
+                        // 游客遵守现有可见规则：作者开放才进详情看回应，否则走注册回应流程。
+                        if daily.guestVisible {
+                            dailyQuestion = daily
+                        } else {
+                            onReply(daily.id)
+                        }
+                    }
+                    .padding(.bottom, Theme.S.sm)
 
                     if loading {
                         ProgressView().frame(maxWidth: .infinity)
@@ -295,6 +307,9 @@ struct GuestEncounterView: View {
                         .orangeToolbarButton()
                 }
             }
+        }
+        .navigationDestination(item: $dailyQuestion) { daily in
+            GuestDailyQuestionView(daily: daily, onReply: onReply)
         }
         .task(id: scenePhase) {
             if scenePhase == .active { await load() }
@@ -932,6 +947,80 @@ private final class EncounterVM: ObservableObject {
             await ContentSnapshotStore.shared.removePost(ownerID: ownerID, postID: post.id)
         } catch {
             ownPostsError = error.localizedDescription
+        }
+    }
+}
+
+
+extension DailyQuestion: Identifiable {}
+
+/// 游客看每日一问详情：只读回应，回应走注册流程。
+private struct GuestDailyQuestionView: View {
+    let daily: DailyQuestion
+    let onReply: (Int) -> Void
+    @State private var detail: GuestPostDetail?
+    @State private var failed = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.S.lg) {
+                VStack(alignment: .leading, spacing: Theme.S.sm) {
+                    Label("慢客厅 · 每日一问", systemImage: "sunset")
+                        .font(Theme.F.caption.weight(.semibold))
+                        .foregroundStyle(Theme.C.accentDeep)
+                    Text(daily.content)
+                        .font(Theme.F.body)
+                        .foregroundStyle(Theme.C.text)
+                        .lineSpacing(Theme.bodyLineSpacing)
+                    Button { onReply(daily.id) } label: {
+                        Label("回应", systemImage: "bubble.left").reactionChip(active: false)
+                    }
+                    .buttonStyle(.plain)
+                }
+                PostRule()
+                if let detail {
+                    if detail.responses.isEmpty {
+                        Text("还没有回应。想起的时候，说一句就好。")
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.textMuted)
+                    }
+                    ForEach(detail.responses) { response in
+                        VStack(alignment: .leading, spacing: Theme.S.xs) {
+                            HStack(spacing: Theme.S.sm) {
+                                ProfileAvatar(userID: 0, avatarID: response.authorAvatarID, size: 28)
+                                Text(response.authorNickname ?? L10n.string("探真人"))
+                                    .font(Theme.F.caption.weight(.semibold))
+                                    .foregroundStyle(Theme.C.text)
+                                Text(response.date, style: .relative)
+                                    .font(Theme.F.tiny)
+                                    .foregroundStyle(Theme.C.textMuted)
+                            }
+                            Text(response.message ?? "")
+                                .font(Theme.F.body)
+                                .foregroundStyle(Theme.C.textSoft)
+                                .lineSpacing(Theme.bodyLineSpacing)
+                        }
+                    }
+                } else if failed {
+                    Text("回应暂时无法加载。")
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.textMuted)
+                } else {
+                    ProgressView()
+                }
+            }
+            .padding(.horizontal, Theme.S.screenH)
+            .padding(.vertical, Theme.S.lg)
+        }
+        .background(Theme.C.bg.ignoresSafeArea())
+        .navigationTitle("每日一问")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            do {
+                detail = try await API.shared.guestPostDetail(postID: daily.id)
+            } catch {
+                failed = true
+            }
         }
     }
 }

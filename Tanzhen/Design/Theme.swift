@@ -164,10 +164,13 @@ enum DailyDeviceValue {
     }
 }
 
-/// 每天依本地日历轮换的静态提示。
+/// 每日一问横幅：慢客厅专属空间。优先显示官方账号当天的问题，
+/// 点 Answer 进入该帖看回应；无官方题时回退静态轮换题。
 struct SlowQuestionBanner: View {
+    var onAnswer: ((DailyQuestion) -> Void)? = nil
     @Environment(\.scenePhase) private var scenePhase
     @State private var today = Date()
+    @State private var daily: DailyQuestion?
 
     private static let questions = [
         "今天有什么小小的善意留在了你心里？",
@@ -178,6 +181,7 @@ struct SlowQuestionBanner: View {
     ]
 
     private var question: String {
+        if let daily { return daily.question }
         let day = Calendar.current.ordinality(of: .day, in: .era, for: today) ?? 1
         return Self.questions[(day - 1) % Self.questions.count]
     }
@@ -186,7 +190,7 @@ struct SlowQuestionBanner: View {
         let paper = Color(hex: 0xFAE8CC) // .question 底
 
         VStack(alignment: .leading, spacing: 11) {
-            Label("慢慢一问", systemImage: "sunset")
+            Label(daily == nil ? "慢慢一问" : "慢客厅 · 每日一问", systemImage: "sunset")
                 .font(Theme.F.caption.weight(.semibold))
                 .foregroundStyle(Theme.C.accentDeep)
                 .accessibilityAddTraits(.isHeader)
@@ -196,6 +200,21 @@ struct SlowQuestionBanner: View {
                 .lineSpacing(3)
                 .frame(maxWidth: 290, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
+            if let daily, onAnswer != nil {
+                Button {
+                    onAnswer?(daily)
+                } label: {
+                    Label("Answer", systemImage: "bubble.left")
+                        .font(Theme.F.caption.weight(.semibold))
+                        .foregroundStyle(Theme.C.accentDeep)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 12)
+                        .background(Theme.C.surface.opacity(0.75))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("回答每日一问，查看大家的回应")
+            }
         }
         .padding(Theme.S.xl)
         .frame(maxWidth: .infinity, minHeight: 194, alignment: .topLeading)
@@ -218,9 +237,26 @@ struct SlowQuestionBanner: View {
             .background(paper)
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.R.card))
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = Date() }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let daily { onAnswer?(daily) }
+        }
+        .task { await loadDaily() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            today = Date()
+            Task { await loadDaily() }
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { today = Date() }
+            if phase == .active {
+                today = Date()
+                Task { await loadDaily() }
+            }
+        }
+    }
+
+    private func loadDaily() async {
+        if let fetched = try? await API.shared.dailyQuestion() {
+            daily = fetched
         }
     }
 }
