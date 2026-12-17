@@ -38,6 +38,8 @@ struct ChatView: View {
     @State private var showBlockConfirm = false
     @State private var showAssistant = false
     @State private var showLetterComposer = false
+    /// 直达写信页寄出一次后，后续从历史页点钢笔走正常 push。
+    @State private var directComposerConsumed = false
     /// 写信页先安静展示整幅信纸，点信纸开始写才出现按键排。
     @State private var letterComposerActivated = false
     @State private var letterBlocks: [LetterDraftBlock] = [LetterDraftBlock(text: "")]
@@ -71,23 +73,37 @@ struct ChatView: View {
         self.profile = profile
         self.focusComposerOnAppear = focusComposerOnAppear
         _vm = StateObject(wrappedValue: ChatVM(profile: profile))
+        // 信封/钢笔入口直达写信页：首屏就是信纸，不先闪历史页再跳转。
+        _showLetterComposer = State(initialValue: focusComposerOnAppear)
+    }
+
+    /// 信封/钢笔入口：写信页作为首屏直接呈现，寄出后才落到历史页。
+    private var directComposerVisible: Bool {
+        focusComposerOnAppear && presentation == .letter && showLetterComposer && !directComposerConsumed
     }
 
     var body: some View {
-        ZStack {
-            Theme.C.bg.ignoresSafeArea()
-
-            if vm.isLoading && vm.messages.isEmpty && !vm.hasLoadedLocal {
-                ProgressView()
-            } else if vm.messages.isEmpty, let error = vm.error, !vm.hasLoadedLocal {
-                failedState(error)
+        Group {
+            if directComposerVisible {
+                letterComposerSheet
             } else {
-                messages
+                ZStack {
+                    Theme.C.bg.ignoresSafeArea()
+
+                    if vm.isLoading && vm.messages.isEmpty && !vm.hasLoadedLocal {
+                        ProgressView()
+                    } else if vm.messages.isEmpty, let error = vm.error, !vm.hasLoadedLocal {
+                        failedState(error)
+                    } else {
+                        messages
+                    }
+                }
             }
         }
-        .navigationTitle("")
+        .navigationTitle(directComposerVisible ? "写一封信" : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+          if !directComposerVisible {
             ToolbarItem(placement: .principal) {
                 Button {
                     showBoundaryMessagePicker = true
@@ -146,16 +162,22 @@ struct ChatView: View {
                 }
                 .orangeToolbarButton(circle: true)
             }
+          }
         }
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if presentation == .letter {
+            if directComposerVisible {
+                EmptyView()
+            } else if presentation == .letter {
                 letterWriteBar
             } else {
                 composer
             }
         }
-        .navigationDestination(isPresented: $showLetterComposer) {
+        .navigationDestination(isPresented: Binding(
+            get: { showLetterComposer && (!focusComposerOnAppear || directComposerConsumed) },
+            set: { showLetterComposer = $0 }
+        )) {
             letterComposerSheet
         }
         .fullScreenCover(isPresented: Binding(
@@ -295,13 +317,9 @@ struct ChatView: View {
         }
         .onDisappear { voicePlayer.stop() }
         .task {
-            guard focusComposerOnAppear else { return }
-            try? await Task.sleep(for: .milliseconds(450))
-            if presentation == .letter {
-                showLetterComposer = true
-            } else {
-                composerFocused = true
-            }
+            // 邮件式入口已在 init 直达写信页；只有气泡形态需要聚焦输入框。
+            guard focusComposerOnAppear, presentation == .bubble else { return }
+            composerFocused = true
         }
     }
 
@@ -1987,6 +2005,7 @@ struct ChatView: View {
                 letterAssistantUsed = false
                 focusedLetterBlockID = nil
                 letterBlockFocused = nil
+                directComposerConsumed = true
                 showLetterComposer = false
             }
             return
