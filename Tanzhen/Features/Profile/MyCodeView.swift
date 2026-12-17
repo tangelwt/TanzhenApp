@@ -103,7 +103,7 @@ struct MyCodeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }.foregroundStyle(Theme.C.accent)
+                    Button("完成") { dismiss() }.orangeToolbarButton()
                 }
             }
         }
@@ -230,7 +230,7 @@ private struct EditPublicIDView: View {
                         }
                         showChangeConfirm = true
                     }
-                    .foregroundStyle(Theme.C.accent)
+                    .orangeToolbarButton()
                     .disabled(isSaving || !canSave)
                 }
             }

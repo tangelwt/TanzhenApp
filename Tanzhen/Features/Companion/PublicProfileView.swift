@@ -135,8 +135,8 @@ struct PublicProfileView: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis")
-                            .foregroundStyle(Theme.C.textMuted)
                     }
+                    .orangeToolbarButton(circle: true)
                     .accessibilityLabel("认识卡选项")
                 }
             }
@@ -217,13 +217,13 @@ struct PublicProfileView: View {
                         .clipped()
                         .accessibilityHidden(true)
                 }
-                .frame(height: 163)
+                .frame(height: 183)
                 .background(Theme.C.accentSoft)
 
                 Color.clear.frame(height: 48)
             }
 
-            ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 90)
+            ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 98)
                 .padding(5)
                 .background(Theme.C.bg, in: Circle())
                 .shadow(color: Theme.C.shadow, radius: 5, y: 2)
@@ -259,14 +259,14 @@ struct PublicProfileView: View {
 
             let topics = RecognitionConnectionPoint.topics(in: profile)
             if !topics.isEmpty {
-                FlowRow(spacing: Theme.S.sm) {
+                FlowRow(spacing: 9) {
                     ForEach(topics, id: \.self) { topic in
                         Text(L10n.string(topic))
                             .font(Theme.F.caption)
-                            .foregroundStyle(Theme.C.leaf)
-                            .padding(.vertical, 6)
-                            .padding(.horizontal, Theme.S.md)
-                            .background(Theme.C.leafSoft, in: Capsule())
+                            .foregroundStyle(Color(hex: 0x865630))
+                            .padding(.vertical, 7)
+                            .padding(.horizontal, 13)
+                            .background(Color(hex: 0xF8EAD9), in: Capsule())
                     }
                 }
                 .padding(.top, Theme.S.xs)
@@ -301,12 +301,12 @@ struct PublicProfileView: View {
     private func trait(_ title: String, value: String, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Divider().overlay(Theme.C.border)
-            HStack(alignment: .top, spacing: Theme.S.md) {
+            HStack(alignment: .top, spacing: 16) {
                 Image(systemName: icon)
                     .font(Theme.F.body)
-                    .foregroundStyle(Theme.C.leaf)
+                    .foregroundStyle(Theme.C.accent)
                     .frame(width: 37, height: 37)
-                    .background(Theme.C.leafSoft, in: Circle())
+                    .background(Theme.C.accentSoft, in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Theme.S.xs) {
                     Text(L10n.string(title))
@@ -319,7 +319,8 @@ struct PublicProfileView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.vertical, Theme.S.md)
+            .padding(.top, 16)
+            .padding(.bottom, 17)
         }
     }
 

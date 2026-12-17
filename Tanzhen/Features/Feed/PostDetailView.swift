@@ -94,8 +94,8 @@ struct PostDetailView: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis")
-                            .foregroundStyle(Theme.C.textMuted)
                     }
+                    .orangeToolbarButton(circle: true)
                     .id(d.post.id)
                 }
             }
@@ -142,10 +142,10 @@ struct PostDetailView: View {
 
     private func content(_ d: PostDetail) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.S.lg) {
+            VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     authorRow(for: d.post)
-                    .padding(.bottom, Theme.S.md)
+                    .padding(.bottom, 11)
 
                     if !d.post.content.isEmpty {
                         Text(d.post.content)
@@ -157,7 +157,7 @@ struct PostDetailView: View {
 
                     if !d.post.postImages.isEmpty {
                         PostImagesView(postID: d.post.id, images: d.post.postImages)
-                            .padding(.top, Theme.S.md)
+                            .padding(.top, 13)
                     }
 
                     if let mood = d.post.mood, !mood.isEmpty {
@@ -176,12 +176,13 @@ struct PostDetailView: View {
 
                     if showMessageBox { messageBox.padding(.top, Theme.S.md) }
                 }
-                .card()
+                .padding(.top, 11)
+                .padding(.bottom, 1)
 
                 interactionSection(d)
             }
             .padding(.horizontal, Theme.S.screenH)
-            .padding(.vertical, Theme.S.lg)
+            .padding(.bottom, Theme.S.huge)
         }
     }
 
@@ -189,10 +190,10 @@ struct PostDetailView: View {
     /// 不用演示文案或客户端占位项制造“有人回应过”的错觉。
     private func interactionSection(_ d: PostDetail) -> some View {
         let writtenResponses = d.responses.filter { $0.type == "message" }
-        return VStack(alignment: .leading, spacing: Theme.S.md) {
+        return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(L10n.string(source == .records ? "收到的回应" : "全部回应"))
-                    .font(Theme.F.name)
+                    .font(Theme.F.heading)
                     .foregroundStyle(Theme.C.text)
                 Spacer()
                 if !writtenResponses.isEmpty {
@@ -223,7 +224,8 @@ struct PostDetailView: View {
                 }
             }
         }
-        .card()
+        .padding(.top, 18)
+        .padding(.bottom, 15)
     }
 
     @ViewBuilder
@@ -249,11 +251,11 @@ struct PostDetailView: View {
     }
 
     private func authorIdentity(_ post: Post) -> some View {
-        HStack(alignment: .top, spacing: Theme.S.md) {
+        HStack(alignment: .top, spacing: 12) {
             ProfileAvatar(
                 userID: post.userId,
                 avatarID: source == .records ? session.me?.avatarId : post.authorAvatarId,
-                size: 42
+                size: 40
             )
             VStack(alignment: .leading, spacing: 2) {
                 Text(source == .records ? (session.me?.displayName ?? L10n.string("我")) : post.authorDisplayName)
@@ -277,7 +279,7 @@ struct PostDetailView: View {
     }
 
     private func respondRow(_ detail: PostDetail) -> some View {
-        FlowRow(spacing: Theme.S.sm) {
+        FlowRow(spacing: 24) {
             respondButton(
                 detail.post.hasViewerUnderstood ? "已理解" : "我理解",
                 detail.post.hasViewerUnderstood ? "heart.fill" : "heart",
@@ -336,20 +338,31 @@ struct PostDetailView: View {
                     text: $messageText,
                     axis: .vertical
                 )
-                    .font(Theme.F.body)
+                    .font(.system(size: 15))
                     .lineLimit(1...4)
-                    .padding(.vertical, 10).padding(.horizontal, 12)
+                    .padding(.vertical, 11).padding(.horizontal, 16)
                     .background(Theme.C.fieldSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.R.button))
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: Theme.R.button)
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
                             .stroke(Theme.C.border, lineWidth: 1)
                     )
                     .disabled(responding)
                     .focused($messageFieldFocused)
-                Button("发送") { Task { await respond("message") } }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(responding || messageText.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button { Task { await respond("message") } } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .foregroundStyle(.white)
+                .background(
+                    responding || messageText.trimmingCharacters(in: .whitespaces).isEmpty
+                        ? Color(hex: 0xD58A68) : Theme.C.terra,
+                    in: Circle()
+                )
+                .buttonStyle(.plain)
+                .disabled(responding || messageText.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityLabel("发送")
             }
             Text(L10n.string(replyingTo == nil
                  ? "会显示在这条片刻下；发送后可在 ta 的认识卡邀请同频。"
@@ -360,7 +373,7 @@ struct PostDetailView: View {
     }
 
     private func responseRow(_ r: Response) -> some View {
-        HStack(alignment: .top, spacing: Theme.S.sm) {
+        HStack(alignment: .top, spacing: 12) {
             responseAvatar(r)
 
             VStack(alignment: .leading, spacing: Theme.S.xs) {
@@ -418,7 +431,7 @@ struct PostDetailView: View {
                 }
             }
         }
-        .padding(.vertical, Theme.S.sm)
+        .padding(.top, 17)
         .contextMenu {
             if r.userId != session.me?.id {
                 Button("举报这条回应", systemImage: "flag", role: .destructive) {

@@ -18,13 +18,17 @@ struct MeetView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.S.lg) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     if encounterIsPaused {
                         pausedContent
+                            .padding(.top, Theme.S.sm)
                     } else {
                         SlowQuestionBanner()
                         momentPool
-                        if needsIntroductionCard { introductionPrompt }
+                        if needsIntroductionCard {
+                            introductionPrompt
+                                .padding(.top, Theme.S.lg)
+                        }
                     }
                 }
                 .padding(.horizontal, Theme.S.screenH)
@@ -42,8 +46,7 @@ struct MeetView: View {
                         Label("写片刻", systemImage: "square.and.pencil")
                             .labelStyle(.titleAndIcon)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.C.accent)
+                    .orangeToolbarButton()
                     .accessibilityLabel("写下一段片刻")
                 }
             }
@@ -244,8 +247,9 @@ struct GuestEncounterView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.S.lg) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     SlowQuestionBanner()
+                        .padding(.bottom, Theme.S.sm)
 
                     if loading {
                         ProgressView().frame(maxWidth: .infinity)
@@ -277,7 +281,7 @@ struct GuestEncounterView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("注册或登录", action: onSignIn)
-                        .foregroundStyle(Theme.C.accent)
+                        .orangeToolbarButton()
                 }
             }
         }
@@ -287,7 +291,7 @@ struct GuestEncounterView: View {
     }
 
     private func momentCard(_ moment: GuestMoment) -> some View {
-        VStack(alignment: .leading, spacing: Theme.S.md) {
+        VStack(alignment: .leading, spacing: 11) {
             NavigationLink {
                 VStack(spacing: Theme.S.lg) {
                     ProfileAvatar(userID: 0, avatarID: moment.authorAvatarID, size: 72)
@@ -303,7 +307,7 @@ struct GuestEncounterView: View {
                 .navigationTitle("认识卡")
             } label: {
                 HStack(spacing: Theme.S.md) {
-                    ProfileAvatar(userID: 0, avatarID: moment.authorAvatarID, size: 36)
+                    ProfileAvatar(userID: 0, avatarID: moment.authorAvatarID, size: 40)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: Theme.S.xs) {
                         Text(moment.authorNickname ?? L10n.string("探真人"))
@@ -332,7 +336,9 @@ struct GuestEncounterView: View {
             .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        .padding(.top, 19)
+        .padding(.bottom, 6)
+        .overlay(alignment: .bottom) { Divider().overlay(Theme.C.border) }
     }
 
     private func load() async {
@@ -449,12 +455,10 @@ struct EncounterPostCard: View {
     private var previewComments: [Response] { EncounterCommentPreview.items(from: comments) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.S.md) {
+        VStack(alignment: .leading, spacing: 0) {
             preview
 
-            Divider().background(Theme.C.borderSoft)
-
-            FlowRow(spacing: Theme.S.sm) {
+            FlowRow(spacing: 24) {
                 Button {
                     Task { await understand() }
                 } label: {
@@ -502,7 +506,6 @@ struct EncounterPostCard: View {
             }
 
             if responseCount > 0 {
-                Divider().background(Theme.C.borderSoft)
                 VStack(alignment: .leading, spacing: Theme.S.sm) {
                     ForEach(previewComments) { comment in
                         commentPreview(comment)
@@ -534,7 +537,9 @@ struct EncounterPostCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        .padding(.top, 19)
+        .padding(.bottom, 6)
+        .overlay(alignment: .bottom) { Divider().overlay(Theme.C.border) }
         .onChange(of: post.actualReactionCount) { _, count in
             reactionCount = count
         }
@@ -641,7 +646,7 @@ struct EncounterPostCard: View {
                 }
                 Spacer()
             }
-            .padding(.bottom, Theme.S.md)
+            .padding(.bottom, 11)
 
             if !post.content.isEmpty {
                 NavigationLink {
@@ -660,7 +665,7 @@ struct EncounterPostCard: View {
 
             if !post.postImages.isEmpty {
                 PostImagesView(postID: post.id, images: post.postImages)
-                    .padding(.top, Theme.S.md)
+                    .padding(.top, 13)
             }
 
         }
@@ -677,7 +682,7 @@ struct EncounterPostCard: View {
     }
 
     private var identity: some View {
-        HStack(alignment: .top, spacing: Theme.S.md) {
+        HStack(alignment: .top, spacing: 12) {
             ProfileAvatar(
                 userID: post.userId,
                 avatarID: isOwn ? session.me?.avatarId : post.authorAvatarId,
@@ -692,10 +697,10 @@ struct EncounterPostCard: View {
                     if isOwn {
                         Text("我")
                             .font(Theme.F.tiny)
-                            .foregroundStyle(Theme.C.leaf)
+                            .foregroundStyle(Theme.C.accent)
                             .padding(.vertical, 2)
                             .padding(.horizontal, 6)
-                            .background(Theme.C.leafSoft)
+                            .background(Theme.C.accentSoft)
                             .clipShape(Capsule())
                     }
 

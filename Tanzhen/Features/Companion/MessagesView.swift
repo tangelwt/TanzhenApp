@@ -31,8 +31,9 @@ struct MessagesView: View {
                             } label: {
                                 conversationRow(conversation)
                             }
-                            .listRowBackground(Theme.C.surface)
-                            .listRowSeparatorTint(Theme.C.borderSoft)
+                            .listRowBackground(Theme.C.bg)
+                            .listRowSeparatorTint(Theme.C.border)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                         }
                     }
                     .listStyle(.plain)
@@ -95,11 +96,11 @@ struct MessagesView: View {
     }
 
     private func conversationRow(_ conversation: Conversation) -> some View {
-        HStack(spacing: Theme.S.md) {
+        HStack(spacing: 13) {
             ProfileAvatar(
                 userID: conversation.profile.id,
                 avatarID: conversation.profile.avatarId,
-                size: 46
+                size: 48
             )
 
             VStack(alignment: .leading, spacing: Theme.S.xs) {
@@ -109,8 +110,9 @@ struct MessagesView: View {
 
                 Text(conversation.lastMessage?.previewText ?? "")
                     .font(Theme.F.caption)
-                    .foregroundStyle(Theme.C.textMuted)
-                    .lineLimit(1)
+                    .foregroundStyle(Color(hex: 0x736B62))
+                    .lineSpacing(3)
+                    .lineLimit(2)
             }
 
             Spacer(minLength: Theme.S.sm)
@@ -121,7 +123,9 @@ struct MessagesView: View {
                     .foregroundStyle(Theme.C.textMuted)
             }
         }
-        .padding(.vertical, Theme.S.xs)
+        .padding(.vertical, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

@@ -109,8 +109,8 @@ struct ChatView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .foregroundStyle(Theme.C.textMuted)
                 }
+                .orangeToolbarButton(circle: true)
             }
         }
         .toolbar(.hidden, for: .tabBar)
@@ -228,7 +228,7 @@ struct ChatView: View {
     private var messages: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: Theme.S.md) {
+                LazyVStack(spacing: 17) {
                     Text("慢一点也没关系。这里没有已读、在线或回复倒计时。")
                         .font(Theme.F.tiny)
                         .foregroundStyle(Theme.C.textMuted)
@@ -419,10 +419,10 @@ struct ChatView: View {
             Text(message.content)
                 .font(Theme.F.body)
                 .foregroundStyle(isMine ? Theme.C.onAccent : Theme.C.text)
-                .lineSpacing(5)
+                .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 10)
-                .padding(.horizontal, Theme.S.md)
+                .padding(.vertical, 11)
+                .padding(.horizontal, 16)
                 .background(isMine ? Theme.C.chatOutgoing : Theme.C.chatIncoming)
                 .clipShape(bubbleShape(isMine: isMine))
                 .overlay {
@@ -472,8 +472,8 @@ struct ChatView: View {
         Text(L10n.string(text))
             .font(Theme.F.caption)
             .foregroundStyle(isMine ? Theme.C.onAccent : Theme.C.textMuted)
-            .padding(.vertical, 10)
-            .padding(.horizontal, Theme.S.md)
+            .padding(.vertical, 11)
+            .padding(.horizontal, 16)
             .background(isMine ? Theme.C.chatOutgoing : Theme.C.chatIncoming)
             .clipShape(bubbleShape(isMine: isMine))
     }
@@ -508,8 +508,8 @@ struct ChatView: View {
                 }
             }
             .foregroundStyle(isMine ? Theme.C.onAccent : Theme.C.text)
-            .padding(.vertical, 10)
-            .padding(.horizontal, Theme.S.md)
+            .padding(.vertical, 11)
+            .padding(.horizontal, 16)
             .background(isMine ? Theme.C.chatOutgoing : Theme.C.chatIncoming)
             .clipShape(bubbleShape(isMine: isMine))
             .overlay {
@@ -560,16 +560,16 @@ struct ChatView: View {
                 mediaMenu
 
                 TextField(L10n.string(pendingImages.isEmpty ? "留一句话…" : "先发送图片…"), text: $draft, axis: .vertical)
-                    .font(Theme.F.body)
+                    .font(.system(size: 15))
                     .foregroundStyle(Theme.C.text)
                     .lineLimit(1...5)
                     .focused($composerFocused)
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, Theme.S.md)
+                    .padding(.vertical, 11)
+                    .padding(.horizontal, 16)
                     .background(Theme.C.fieldSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.R.card, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: Theme.R.card, style: .continuous)
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
                             .stroke(Theme.C.border, lineWidth: 1)
                     )
                     .disabled(!pendingImages.isEmpty || pendingVoice != nil)
@@ -599,17 +599,17 @@ struct ChatView: View {
                     }
                 }
                 .foregroundStyle(.white)
-                .background(canSend ? Theme.C.accentBtn : Theme.C.accentDisabled)
+                .background(canSend ? Theme.C.accentBtn : Color(hex: 0xD58A68))
                 .clipShape(Circle())
                 .disabled(!canSend || vm.isSending)
                 .accessibilityLabel(L10n.string(pendingImages.isEmpty ? "发送慢信" : "发送图片"))
             }
         }
         .padding(.horizontal, Theme.S.screenH)
-        .padding(.top, Theme.S.sm)
+        .padding(.top, 13)
         .padding(.bottom, Theme.S.sm)
-        .background(Theme.C.surface)
-        .overlay(alignment: .top) { Divider().overlay(Theme.C.borderSoft) }
+        .background(Theme.C.bg)
+        .overlay(alignment: .top) { Divider().overlay(Theme.C.border) }
     }
 
     private var mediaMenu: some View {
@@ -733,10 +733,10 @@ struct ChatView: View {
 
     private func bubbleShape(isMine: Bool) -> UnevenRoundedRectangle {
         UnevenRoundedRectangle(
-            topLeadingRadius: Theme.R.card,
-            bottomLeadingRadius: isMine ? Theme.R.card : 4,
-            bottomTrailingRadius: isMine ? 4 : Theme.R.card,
-            topTrailingRadius: Theme.R.card,
+            topLeadingRadius: 18,
+            bottomLeadingRadius: isMine ? 18 : 4,
+            bottomTrailingRadius: isMine ? 4 : 18,
+            topTrailingRadius: 18,
             style: .continuous
         )
     }
@@ -1049,7 +1049,7 @@ private struct ChatConnectionGuideSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("知道了") { dismiss() }
-                        .foregroundStyle(Theme.C.accent)
+                        .orangeToolbarButton()
                 }
             }
         }
@@ -1184,7 +1184,7 @@ private struct ChatBoundaryMessageSheet: View {
                         onSend(GentleStatusMessage.storageText(trimmedMessage))
                         dismiss()
                     }
-                    .foregroundStyle(Theme.C.accent)
+                    .orangeToolbarButton()
                     .disabled(trimmedMessage.isEmpty)
                 }
             }

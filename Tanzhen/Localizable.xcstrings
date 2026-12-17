@@ -6440,26 +6440,6 @@
         }
       }
     },
-    "退出所有设备": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign out of all devices"
-          }
-        }
-      }
-    },
-    "退出所有设备？": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign out of all devices?"
-          }
-        }
-      }
-    },
     "退出登录": {
       "localizations": {
         "en": {

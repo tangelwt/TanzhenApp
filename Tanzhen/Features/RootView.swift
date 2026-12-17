@@ -124,7 +124,7 @@ struct MainTabView: View {
                 selectedTab = .profile
                 showingRecognitionCard = true
             }
-                .tabItem { Label("遇见", systemImage: "leaf") }
+                .tabItem { Label("遇见", systemImage: "safari") }
                 .tag(AppTab.meet)
 
             CompanionView()
@@ -139,6 +139,6 @@ struct MainTabView: View {
                 .tabItem { Label("我的角落", systemImage: "person") }
                 .tag(AppTab.profile)
         }
-        .tint(Theme.C.accent)
+        .tint(Theme.C.clay)
     }
 }

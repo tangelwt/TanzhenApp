@@ -1,37 +1,42 @@
 import Foundation
 import SwiftUI
 
-/// 暖奶油纸面、陶土橙和低饱和叶绿。
+/// 第一版设计稿：偏白暖奶油纸面 + 陶土橙；绿色只留给心情天气小图标一类极小点缀。
+/// 色值对照 tanzhen-design-review/v1/src/index.css。
 enum Theme {
 
     // MARK: - 颜色
 
     enum C {
-        static let bg              = Color(hex: 0xFDFBF6)
-        static let tabBacking      = Color(hex: 0xF9F0E3)
-        static let surface         = Color(hex: 0xFFFDFA)
-        static let surfaceMuted    = Color(hex: 0xF3EDE4)
+        static let bg              = Color(hex: 0xFFFDF9) // --paper
+        static let tabBacking      = Color(hex: 0xFFFCF5) // 玻璃导航下的暖色衬底
+        static let surface         = Color(hex: 0xFFFCF5)
+        static let surfaceMuted    = Color(hex: 0xF5F1EB) // .field
         static let text            = Color(hex: 0x332F29)
-        static let textSoft        = Color(hex: 0x5E5147)
-        static let textMuted       = Color(hex: 0x75665B)
-        static let textDecorative  = Color(hex: 0xAB998A)
+        static let textSoft        = Color(hex: 0x665F56) // .trait p
+        static let textMuted       = Color(hex: 0x847E74) // --color-muted
+        static let textDecorative  = Color(hex: 0xA49B90) // chevron
         static let clay            = Color(hex: 0xBF603D)
-        // 带小号文字的陶土橙使用较深的色值，在浅底和白色按钮文字下都有足够对比。
-        static let accent          = Color(hex: 0xA54C30)
-        static let accentBtn       = accent
-        static let accentSoft      = Color(hex: 0xF9EDE2)
-        static let accentMuted     = Color(hex: 0xF0D4C3)
-        static let accentDisabled  = Color(hex: 0xB99B88)
-        static let leaf            = Color(hex: 0x476853)
-        static let leafSoft        = Color(hex: 0xE8EEE4)
+        static let terra           = Color(hex: 0xC96945) // --terra，主按钮/填满按钮
+        static let tint            = Color(hex: 0xFBE4D6) // --tint，浅橙底（今日已满等）
+        static let accentDeep      = Color(hex: 0x934527) // .question-label
+        static let secondaryText   = Color(hex: 0x984A2F) // .secondary 文字
+        static let weatherSurface  = Color(hex: 0xF9F2E8) // .weather
+        static let accent          = Color(hex: 0xBF603D) // --color-accent
+        static let accentBtn       = terra
+        static let accentSoft      = Color(hex: 0xF9EEE4) // .secondary
+        static let accentMuted     = Color(hex: 0xF8DCCA) // 选中标签底
+        static let accentDisabled  = Color(hex: 0xE9DED2) // .primary:disabled
+        static let leaf            = Color(hex: 0x566943) // 仅极小点缀（标签/心情）
+        static let leafSoft        = Color(hex: 0xE9EEDF)
         static let onAccent        = Color.white
-        static let fieldSurface    = bg
+        static let fieldSurface    = Color(hex: 0xF4F0EA) // .reply-bar label
         static let chatOutgoing    = accentBtn
-        static let chatIncoming    = surface
+        static let chatIncoming    = Color(hex: 0xF9F3E8) // .stationery
         static let toastBackground = text
         static let toastForeground = Color.white
-        static let border          = Color(hex: 0xE9E1D5)
-        static let borderSoft      = Color(hex: 0xF1EADF)
+        static let border          = Color(hex: 0xECE7DF) // --rule
+        static let borderSoft      = Color(hex: 0xEBE6DD) // .tab-bar border
         static let success         = leaf
         static let danger          = Color(hex: 0xA24C45)
         static let shadow          = text.opacity(0.04)
@@ -67,9 +72,11 @@ enum Theme {
 
     enum R {
         static let card: CGFloat = 20
-        static let button: CGFloat = 14
+        static let button: CGFloat = 16 // .field / .moment-media
         static let pill: CGFloat = 999
-        static let sheet: CGFloat = 24
+        static let sheet: CGFloat = 32 // .sheet
+        static let media: CGFloat = 16
+        static let stationery: CGFloat = 14
     }
 
     // MARK: - 字体
@@ -81,12 +88,13 @@ enum Theme {
         static let brand      = serif(.title3, size: 20, weight: .semibold)
         static let title      = serif(.title2, size: 24, weight: .semibold)
         static let heading    = serif(.title3, size: 20, weight: .semibold)
-        static let name       = sans(.subheadline, size: 15, weight: .semibold)
-        static let body       = sans(.body, size: 17)
-        static let bodyLarge  = sans(.body, size: 17, weight: .medium)
-        static let caption    = sans(.caption, size: 13, weight: .medium)
-        static let tiny       = sans(.caption2, size: 11, weight: .medium)
-        static let button     = sans(.body, size: 17, weight: .semibold)
+        static let name       = sans(.subheadline, size: 16.5, weight: .semibold) // .byline b
+        static let body       = sans(.body, size: 16) // .post-body p
+        static let bodyLarge  = sans(.body, size: 16.5, weight: .medium) // .stationery
+        static let caption    = sans(.caption, size: 13.5, weight: .medium) // .actions
+        static let tiny       = sans(.caption2, size: 12.5, weight: .medium) // small
+        static let button     = sans(.body, size: 16, weight: .semibold) // .primary
+        static let question   = serif(.title3, size: 21, weight: .semibold) // .question-text
 
         private static func serif(_ style: Font.TextStyle, size: CGFloat, weight: Font.Weight) -> Font {
             guard usesLatinFonts else { return .system(style, design: .serif, weight: weight) }
@@ -100,7 +108,7 @@ enum Theme {
     }
 
     /// 正文行距：SwiftUI 的 lineSpacing 是"行间额外增加的量"，不是倍数
-    static let bodyLineSpacing: CGFloat = 6
+    static let bodyLineSpacing: CGFloat = 4 // 16pt 正文约 23.5 行高（.post-body p）
     static let disabledOpacity: CGFloat = 0.45
 
     static func moodColor(for value: String) -> Color {
@@ -175,22 +183,22 @@ struct SlowQuestionBanner: View {
     }
 
     var body: some View {
-        let paper = Color(hex: 0xFCF0DF)
+        let paper = Color(hex: 0xFAE8CC) // .question 底
 
-        VStack(alignment: .leading, spacing: Theme.S.sm) {
+        VStack(alignment: .leading, spacing: 11) {
             Label("慢慢一问", systemImage: "sunset")
                 .font(Theme.F.caption.weight(.semibold))
-                .foregroundStyle(Theme.C.accent)
+                .foregroundStyle(Theme.C.accentDeep)
                 .accessibilityAddTraits(.isHeader)
             Text(L10n.string(question))
-                .font(Theme.F.heading)
-                .foregroundStyle(Theme.C.text)
-                .lineSpacing(Theme.S.xs)
+                .font(Theme.F.question)
+                .foregroundStyle(Color(hex: 0x443222))
+                .lineSpacing(3)
                 .frame(maxWidth: 290, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Theme.S.xl)
-        .frame(maxWidth: .infinity, minHeight: 124, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 194, alignment: .topLeading)
         .background {
             GeometryReader { proxy in
                 Image("WatercolorSlowQuestion")
@@ -200,7 +208,7 @@ struct SlowQuestionBanner: View {
                     .clipped()
                     .overlay {
                         LinearGradient(
-                            colors: [paper, paper.opacity(0.90), paper.opacity(0.62)],
+                            colors: [paper.opacity(0.72), paper.opacity(0.42), paper.opacity(0.10)],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
@@ -299,6 +307,7 @@ extension View {
         if #available(iOS 26, *) {
             contentMargins(.bottom, Theme.S.huge, for: .scrollContent)
                 .scrollEdgeEffectStyle(.hard, for: .bottom)
+                .scrollEdgeEffectStyle(.hard, for: .top)
         } else {
             contentMargins(.bottom, Theme.S.huge, for: .scrollContent)
         }
@@ -330,13 +339,12 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.F.button)
-            .foregroundStyle(.white)
-            .padding(.vertical, 13)
-            .padding(.horizontal, fullWidth ? 0 : 26)
-            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .foregroundStyle(isEnabled ? .white : Color(hex: 0x83766D))
+            .padding(.vertical, 10)
+            .padding(.horizontal, fullWidth ? 0 : 18)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 52)
             .background(isEnabled ? Theme.C.accentBtn : Theme.C.accentDisabled)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
-            .shadow(color: isEnabled ? Theme.C.accent.opacity(0.12) : .clear, radius: 5, y: 2)
+            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
             .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }
@@ -349,21 +357,17 @@ struct OutlineButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.F.button)
-            .foregroundStyle(isEnabled ? Theme.C.accent : Theme.C.textDecorative)
-            .padding(.vertical, 12)
-            .padding(.horizontal, fullWidth ? 0 : 20)
-            .frame(maxWidth: fullWidth ? .infinity : nil)
-            .background(Theme.C.surfaceMuted)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous)
-                    .stroke(Theme.C.border, lineWidth: 1)
-            )
+            .foregroundStyle(isEnabled ? Theme.C.secondaryText : Theme.C.textDecorative)
+            .padding(.vertical, 10)
+            .padding(.horizontal, fullWidth ? 0 : 18)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 52)
+            .background(Theme.C.accentSoft)
+            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
-/// 片刻卡片底部的轻量互动胶囊。
+/// 片刻底部互动行（设计稿 .actions：13.5pt 纯文字行，无胶囊底）。
 struct ReactionChipModifier: ViewModifier {
     var active = false
     var isDanger = false
@@ -372,14 +376,10 @@ struct ReactionChipModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .font(Theme.F.caption)
-            .foregroundStyle(isDanger ? Theme.C.danger : (active ? Theme.C.accent : Theme.C.textMuted))
+            .foregroundStyle(isDanger ? Theme.C.danger : (active ? Theme.C.accent : Color(hex: 0x726A60)))
             .padding(.vertical, 6)
-            .padding(.horizontal, 10)
-            .background(active ? Theme.C.accentSoft : Theme.C.fieldSurface)
-            .clipShape(Capsule())
-            .overlay(
-                Capsule().stroke(active ? Theme.C.accentMuted : Theme.C.border, lineWidth: 1)
-            )
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
             .opacity(isEnabled ? 1 : 0.55)
     }
 }
@@ -387,5 +387,14 @@ struct ReactionChipModifier: ViewModifier {
 extension View {
     func reactionChip(active: Bool = false, isDanger: Bool = false) -> some View {
         modifier(ReactionChipModifier(active: active, isDanger: isDanger))
+    }
+}
+
+extension View {
+    /// 右上角按钮：规则圆（图标）/ 胶囊（文字），陶土橙填满、白字。
+    func orangeToolbarButton(circle: Bool = false) -> some View {
+        self.buttonStyle(.borderedProminent)
+            .buttonBorderShape(circle ? .circle : .capsule)
+            .tint(Theme.C.terra)
     }
 }

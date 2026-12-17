@@ -26,7 +26,7 @@ struct CompanionView: View {
                     .padding(.horizontal, Theme.S.screenH)
 
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Theme.S.md) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         if let error = vm.error, !vm.hasSnapshot {
                             loadError(error)
                         } else if !vm.hasSnapshot {
@@ -60,7 +60,7 @@ struct CompanionView: View {
                     } label: {
                         Image(systemName: "person.badge.plus")
                     }
-                    .tint(Theme.C.leaf)
+                    .orangeToolbarButton(circle: true)
                     .accessibilityLabel("添加同频")
                 }
             }
@@ -85,7 +85,8 @@ struct CompanionView: View {
     }
 
     private var sectionPicker: some View {
-        HStack(spacing: Theme.S.xs) {
+        // 设计稿 .subnav：16.5pt 文字页签 + 陶土橙手绘感下划线，高 48、间距 24。
+        HStack(spacing: 24) {
             ForEach(Section.allCases, id: \.self) { item in
                 Button {
                     section = item
@@ -97,21 +98,29 @@ struct CompanionView: View {
                                 .font(Theme.F.tiny)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .foregroundStyle(Theme.C.leaf)
-                                .background(Theme.C.leafSoft, in: Capsule())
+                                .foregroundStyle(Theme.C.accent)
+                                .background(Theme.C.tint, in: Capsule())
                         }
                     }
-                    .font(Theme.F.name)
-                    .foregroundStyle(section == item ? Theme.C.leaf : Theme.C.textMuted)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(section == item ? Theme.C.surface : .clear, in: RoundedRectangle(cornerRadius: Theme.R.button))
+                    .font(Theme.F.name.weight(section == item ? .semibold : .regular))
+                    .foregroundStyle(section == item ? Color(hex: 0x332B25) : Color(hex: 0x847E76))
+                    .frame(minHeight: 48)
+                    .overlay(alignment: .bottom) {
+                        if section == item {
+                            Capsule()
+                                .fill(Color(hex: 0xD2734A))
+                                .frame(height: 3)
+                                .padding(.horizontal, 2)
+                                .rotationEffect(.degrees(-2))
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(section == item ? .isSelected : [])
             }
+            Spacer(minLength: 0)
         }
-        .padding(Theme.S.xs)
-        .background(Theme.C.surfaceMuted, in: RoundedRectangle(cornerRadius: Theme.R.card))
     }
 
     @ViewBuilder
@@ -127,6 +136,7 @@ struct CompanionView: View {
             }
         } else {
             ForEach(visibleCompanions) { profile in
+                // 设计稿 .friend-row：高 81、分隔线、头像 51、信封钮 41 圆。
                 HStack(spacing: Theme.S.sm) {
                     profileLink(profile, subtitle: contactSubtitle(profile))
 
@@ -134,14 +144,16 @@ struct CompanionView: View {
                         ChatView(profile: profile)
                     } label: {
                         Image(systemName: "envelope")
-                            .frame(width: 44, height: 44)
-                            .foregroundStyle(Theme.C.accent)
-                            .background(Theme.C.accentSoft, in: Circle())
+                            .frame(width: 41, height: 41)
+                            .foregroundStyle(Color(hex: 0x9E5F44))
+                            .background(Color(hex: 0xF9F0E6), in: Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(L10n.format("给 %@ 写慢信", profile.displayName))
                 }
-                .card(padding: Theme.S.md)
+                .frame(minHeight: 81)
+                .overlay(alignment: .bottom) { Divider().overlay(Theme.C.border) }
             }
         }
     }
@@ -199,6 +211,7 @@ struct CompanionView: View {
             }
         }
         .card()
+        .padding(.bottom, Theme.S.md)
     }
 
     @ViewBuilder
@@ -213,8 +226,8 @@ struct CompanionView: View {
         NavigationLink {
             PublicProfileView(publicId: profile.publicId, onRelationshipChanged: refresh)
         } label: {
-            HStack(spacing: Theme.S.md) {
-                ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 50)
+            HStack(spacing: 14) {
+                ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 51)
                 VStack(alignment: .leading, spacing: Theme.S.xs) {
                     Text(profile.displayName)
                         .font(Theme.F.bodyLarge)

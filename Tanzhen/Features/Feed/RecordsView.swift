@@ -35,7 +35,7 @@ struct RecordsView: View {
                 Theme.C.bg.ignoresSafeArea()
 
                 ScrollView {
-                    LazyVStack(spacing: Theme.S.lg) {
+                    LazyVStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("我的记录")
                                 .font(Theme.F.heading)

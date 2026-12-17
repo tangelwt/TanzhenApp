@@ -121,7 +121,7 @@ struct ProfileView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.S.lg) {
+                VStack(alignment: .leading, spacing: 0) {
                     if let me = session.me {
                         headerCard(me)
                         moodWeatherCard(userID: me.id)
@@ -142,7 +142,9 @@ struct ProfileView: View {
                     }
 
                     docsCard
+                        .padding(.top, Theme.S.lg)
                     dangerCard
+                        .padding(.top, Theme.S.md)
                     brandFooter
 
                     Text("苏ICP备2026026725号-1")
@@ -151,7 +153,7 @@ struct ProfileView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, Theme.S.screenH)
-                .padding(.top, Theme.S.sm)
+                .padding(.top, 4)
                 .background {
                     CornerScrollBounce()
                         .accessibilityHidden(true)
@@ -179,67 +181,69 @@ struct ProfileView: View {
     // MARK: - 卡片
 
     private func headerCard(_ me: Me) -> some View {
-        VStack(spacing: Theme.S.xs) {
-            NavigationLink {
-                PersonalProfileView()
-            } label: {
-                HStack(spacing: Theme.S.md) {
-                    ProfileAvatar(userID: me.id, avatarID: me.avatarId, size: 56)
-                    VStack(alignment: .leading, spacing: Theme.S.xs) {
-                        Text(me.displayName)
-                            .font(Theme.F.heading)
-                            .foregroundStyle(Theme.C.text)
-                        Text("个人主页与头像")
-                            .font(Theme.F.caption)
-                            .foregroundStyle(Theme.C.textMuted)
-                    }
-                    Spacer(minLength: Theme.S.sm)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
+        // 设计稿 Personal：75pt 头像 + 衬线 24 名字 + 探真 ID，整行可点进个人主页。
+        NavigationLink {
+            PersonalProfileView()
+        } label: {
+            HStack(spacing: Theme.S.lg) {
+                ProfileAvatar(userID: me.id, avatarID: me.avatarId, size: 75)
+                VStack(alignment: .leading, spacing: Theme.S.xs) {
+                    Text(me.displayName)
+                        .font(Theme.F.title)
+                        .foregroundStyle(Theme.C.text)
+                        .lineLimit(1)
+                    Text(L10n.format("探真 ID %@", me.publicId))
+                        .font(Theme.F.caption)
                         .foregroundStyle(Theme.C.textMuted)
-                        .accessibilityHidden(true)
+                        .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                Spacer(minLength: Theme.S.sm)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.C.textDecorative)
+                    .accessibilityHidden(true)
             }
-            Button {
-                showingRecognitionCard = true
-            } label: {
-                cornerRow("我的认识卡", icon: "person.text.rectangle")
-                    .padding(.horizontal, Theme.S.md)
-                    .background(Theme.C.leafSoft, in: RoundedRectangle(cornerRadius: Theme.R.button))
-                    .contentShape(Rectangle())
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityHint(L10n.string("个人主页与头像"))
     }
 
     private func moodWeatherCard(userID: Int) -> some View {
         let selected = DailyDeviceValue.value(for: userID, in: moodWeatherDays, now: today)
 
-        return VStack(alignment: .leading, spacing: Theme.S.sm) {
-            Text("心情天气")
-                .font(Theme.F.heading)
-                .foregroundStyle(Theme.C.text)
-                .accessibilityAddTraits(.isHeader)
+        // 设计稿 .weather：#f9f2e8、圆角 21、内边距 18/14/14、居中衬线 19 提问。
+        return VStack(spacing: 0) {
             Text("如果今天的心情是一种天气，会是什么？")
-                .font(Theme.F.caption)
-                .foregroundStyle(Theme.C.textSoft)
-            if dynamicTypeSize.isAccessibilitySize {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104))], spacing: Theme.S.sm) {
-                    weatherChoices(userID: userID, selected: selected)
-                }
-            } else {
-                HStack(spacing: Theme.S.xs) {
-                    weatherChoices(userID: userID, selected: selected)
+                .font(.system(.title3, design: .serif, weight: .semibold))
+                .foregroundStyle(Theme.C.text)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104))], spacing: Theme.S.sm) {
+                        weatherChoices(userID: userID, selected: selected)
+                    }
+                } else {
+                    HStack(spacing: Theme.S.xs) {
+                        weatherChoices(userID: userID, selected: selected)
+                    }
                 }
             }
+            .padding(.top, Theme.S.lg)
             Text("心情只留在这台设备上。")
                 .font(Theme.F.tiny)
                 .foregroundStyle(Theme.C.textMuted)
+                .padding(.top, Theme.S.sm)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        .frame(maxWidth: .infinity)
+        .padding(.top, 18)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 14)
+        .background(Theme.C.weatherSurface, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
     }
 
     private func weatherChoices(userID: Int, selected: String?) -> some View {
@@ -258,17 +262,24 @@ struct ProfileView: View {
                     Image(systemName: weather.symbol)
                         .symbolRenderingMode(.hierarchical)
                         .font(.title3)
-                        .foregroundStyle(active ? Theme.C.leaf : weather.tint)
+                        .foregroundStyle(weather.tint)
                         .accessibilityHidden(true)
                     Text(weather.title)
                         .font(Theme.F.tiny.weight(active ? .semibold : .medium))
-                        .foregroundStyle(active ? Theme.C.leaf : Theme.C.textSoft)
+                        .foregroundStyle(active ? Theme.C.accent : Theme.C.textSoft)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.vertical, 7)
                 .padding(.horizontal, Theme.S.xs)
                 .frame(minWidth: 44, maxWidth: .infinity, minHeight: 60)
-                .background(active ? Theme.C.leafSoft : .clear, in: RoundedRectangle(cornerRadius: Theme.R.button))
+                .background(active ? Theme.C.bg : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay {
+                    if active {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color(hex: 0xDD956E), lineWidth: 1.5)
+                    }
+                }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -286,25 +297,30 @@ struct ProfileView: View {
             today = now
         }
 
+        // 设计稿 .switch-row 形制，底色按本轮要求用浅橙 --tint，不用整块绿。
         return Toggle(isOn: isOn) {
-            HStack(spacing: Theme.S.md) {
+            HStack(spacing: 12) {
                 Image(systemName: "moon.stars")
-                    .font(.title3)
-                    .foregroundStyle(Theme.C.leaf)
+                    .font(.system(size: 24))
+                    .foregroundStyle(Theme.C.accent)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Theme.S.xs) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text("今日已满")
                         .font(Theme.F.name)
                         .foregroundStyle(Theme.C.text)
                     Text(L10n.string(active ? "本机遇见已暂停，明天自动恢复。" : "在这台设备上暂停遇见，明天自动恢复。"))
                         .font(Theme.F.caption)
-                        .foregroundStyle(Theme.C.leaf)
+                        .foregroundStyle(Theme.C.textSoft)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .tint(Theme.C.leaf)
-        .padding(Theme.S.lg)
-        .background(Theme.C.leafSoft, in: RoundedRectangle(cornerRadius: Theme.R.card))
+        .tint(Theme.C.terra)
+        .padding(15)
+        .background(Theme.C.tint, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .padding(.top, 15)
+        .padding(.bottom, 10)
     }
 
     private var brandFooter: some View {
@@ -317,29 +333,31 @@ struct ProfileView: View {
                 .foregroundStyle(Theme.C.textMuted)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, Theme.S.sm)
+        .padding(.top, Theme.S.xxl)
+        .padding(.bottom, Theme.S.sm)
     }
 
     private var cornerLinks: some View {
+        // 今日已满下四选项（设计稿 .list-item：高 56、图标 21、分隔线 --rule）。
         VStack(spacing: 0) {
+            Button {
+                showingRecognitionCard = true
+            } label: {
+                cornerRow("我的认识卡", icon: "person.text.rectangle")
+            }
+            Divider().overlay(Theme.C.border)
             NavigationLink {
                 RecordsView(embedded: true)
             } label: {
                 cornerRow("我的记录", icon: "book.closed")
             }
-            Divider()
+            Divider().overlay(Theme.C.border)
             NavigationLink {
                 SavedMomentsView()
             } label: {
                 cornerRow("收藏的片刻", icon: "bookmark")
             }
-            Divider()
-            NavigationLink {
-                CommunityFitAssessmentView()
-            } label: {
-                cornerRow("社区契合自测", icon: "checklist")
-            }
-            Divider()
+            Divider().overlay(Theme.C.border)
             Button {
                 showQR = true
             } label: {
@@ -347,27 +365,25 @@ struct ProfileView: View {
             }
         }
         .buttonStyle(.plain)
-        .card(padding: Theme.S.sm)
     }
 
     private func cornerRow(_ title: LocalizedStringKey, icon: String) -> some View {
-        HStack(spacing: Theme.S.md) {
+        HStack(spacing: 13) {
             Image(systemName: icon)
-                .font(.body)
-                .frame(width: 22)
-                .foregroundStyle(Theme.C.leaf)
+                .font(.system(size: 19))
+                .frame(width: 21)
+                .foregroundStyle(Color(hex: 0x8A6A50))
                 .accessibilityHidden(true)
             Text(title)
                 .font(Theme.F.body)
                 .foregroundStyle(Theme.C.text)
             Spacer(minLength: Theme.S.xs)
             Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.C.textMuted)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.C.textDecorative)
                 .accessibilityHidden(true)
         }
-        .padding(.horizontal, Theme.S.xs)
-        .frame(minHeight: 46)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .contentShape(Rectangle())
     }
 
@@ -434,7 +450,7 @@ struct ProfileView: View {
             }
         }
         .padding(.horizontal, Theme.S.lg)
-        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .contentShape(Rectangle())
     }
 
@@ -519,8 +535,29 @@ private struct MyRecognitionCardView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     registrationCard(me)
-                    tagsCard(me)
-                    boundariesCard(me)
+                    supplementaryCard(me)
+                    NavigationLink {
+                        CommunityFitAssessmentView()
+                    } label: {
+                        HStack(spacing: 13) {
+                            Image(systemName: "checklist")
+                                .font(.system(size: 19))
+                                .frame(width: 21)
+                                .foregroundStyle(Color(hex: 0x8A6A50))
+                                .accessibilityHidden(true)
+                            Text("社区契合自测")
+                                .font(Theme.F.body)
+                                .foregroundStyle(Theme.C.text)
+                            Spacer(minLength: Theme.S.xs)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.C.textDecorative)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, Theme.S.screenH)
                 .padding(.top, Theme.S.sm)
@@ -538,7 +575,7 @@ private struct MyRecognitionCardView: View {
                     } label: {
                         Image(systemName: "pencil")
                     }
-                    .tint(Theme.C.leaf)
+                    .orangeToolbarButton(circle: true)
                     .accessibilityLabel("编辑认识卡")
                 }
             }
@@ -580,10 +617,10 @@ private struct MyRecognitionCardView: View {
                 HStack(spacing: Theme.S.sm) {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 14))
-                        .foregroundStyle(Theme.C.leaf)
+                        .foregroundStyle(Theme.C.accent)
                     Text("已完成社区适配")
                         .font(Theme.F.caption)
-                        .foregroundStyle(Theme.C.leaf)
+                        .foregroundStyle(Theme.C.accent)
                     Spacer()
                     Text("确认内容仅自己可见")
                         .font(Theme.F.tiny)
@@ -609,10 +646,10 @@ private struct MyRecognitionCardView: View {
                         ForEach(tags, id: \.self) { tag in
                             Text(L10n.string(tag))
                                 .font(Theme.F.caption)
-                                .foregroundStyle(Theme.C.leaf)
-                                .padding(.vertical, 6)
-                                .padding(.horizontal, 12)
-                                .background(Theme.C.leafSoft)
+                                .foregroundStyle(Color(hex: 0x865630))
+                                .padding(.vertical, 7)
+                                .padding(.horizontal, 13)
+                                .background(Color(hex: 0xF8EAD9))
                                 .clipShape(Capsule())
                         }
                     }
@@ -628,7 +665,7 @@ private struct MyRecognitionCardView: View {
 
                 Text(L10n.string(me.matchingEnabled == false ? "已暂停用于遇见匹配" : "用于少量可解释的遇见推荐"))
                     .font(Theme.F.tiny)
-                    .foregroundStyle(Theme.C.leaf)
+                    .foregroundStyle(Theme.C.accent)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -648,47 +685,50 @@ private struct MyRecognitionCardView: View {
         }
     }
 
-    private func tagsCard(_ me: Me) -> some View {
-        VStack(alignment: .leading, spacing: Theme.S.md) {
-            cardHeader("补充介绍 · 我是怎样的人") { editingTags = true }
-            if me.tags.isEmpty {
-                Text("选几个让别人更容易读懂你的词，不是给自己贴标签。")
-                    .font(Theme.F.caption).foregroundStyle(Theme.C.textMuted)
-            } else {
-                FlowRow(spacing: Theme.S.sm) {
-                    ForEach(me.tags, id: \.self) { t in
-                        Text(L10n.string(t))
-                            .font(Theme.F.caption)
-                            .foregroundStyle(Theme.C.leaf)
-                            .padding(.vertical, 6).padding(.horizontal, 12)
-                            .background(Theme.C.leafSoft)
-                            .clipShape(Capsule())
+    /// 补充介绍与相处边界合并为一张认识卡附卡，两个编辑入口都保留、整行可点。
+    private func supplementaryCard(_ me: Me) -> some View {
+        VStack(alignment: .leading, spacing: Theme.S.lg) {
+            VStack(alignment: .leading, spacing: Theme.S.md) {
+                cardHeader("补充介绍 · 我是怎样的人") { editingTags = true }
+                if me.tags.isEmpty {
+                    Text("选几个让别人更容易读懂你的词，不是给自己贴标签。")
+                        .font(Theme.F.caption).foregroundStyle(Theme.C.textMuted)
+                } else {
+                    FlowRow(spacing: 9) {
+                        ForEach(me.tags, id: \.self) { t in
+                            Text(L10n.string(t))
+                                .font(Theme.F.caption)
+                                .foregroundStyle(Color(hex: 0x865630))
+                                .padding(.vertical, 7).padding(.horizontal, 13)
+                                .background(Color(hex: 0xF8EAD9))
+                                .clipShape(Capsule())
+                        }
                     }
                 }
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
-    }
 
-    private func boundariesCard(_ me: Me) -> some View {
-        VStack(alignment: .leading, spacing: Theme.S.md) {
-            cardHeader("补充介绍 · 相处方式与边界") { editingBoundaries = true }
-            if me.boundaries.isEmpty {
-                Text("写下希望被怎样回应、相处节奏和不喜欢什么。\n说清楚边界，别人才知道怎么对你温柔。")
-                    .font(Theme.F.caption).foregroundStyle(Theme.C.textMuted)
-                    .lineSpacing(4)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(me.boundaries) { b in
-                        HStack {
-                            Text(L10n.string(b.k)).font(Theme.F.body).foregroundStyle(Theme.C.textSoft)
-                            Spacer()
-                            Text(L10n.string(b.v)).font(Theme.F.body).foregroundStyle(Theme.C.text)
-                        }
-                        .padding(.vertical, 10)
-                        if b.id != me.boundaries.last?.id {
-                            Divider().background(Theme.C.borderSoft)
+            Divider().overlay(Theme.C.border)
+
+            VStack(alignment: .leading, spacing: Theme.S.md) {
+                cardHeader("补充介绍 · 相处方式与边界") { editingBoundaries = true }
+                if me.boundaries.isEmpty {
+                    Text("写下希望被怎样回应、相处节奏和不喜欢什么。\n说清楚边界，别人才知道怎么对你温柔。")
+                        .font(Theme.F.caption).foregroundStyle(Theme.C.textMuted)
+                        .lineSpacing(4)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(me.boundaries) { b in
+                            HStack {
+                                Text(L10n.string(b.k)).font(Theme.F.body).foregroundStyle(Theme.C.textSoft)
+                                Spacer()
+                                Text(L10n.string(b.v)).font(Theme.F.body).foregroundStyle(Theme.C.text)
+                            }
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            if b.id != me.boundaries.last?.id {
+                                Divider().overlay(Theme.C.border)
+                            }
                         }
                     }
                 }
@@ -704,7 +744,9 @@ private struct MyRecognitionCardView: View {
             Spacer()
             Button("编辑", action: edit)
                 .font(Theme.F.caption)
-                .foregroundStyle(Theme.C.leaf)
+                .foregroundStyle(Theme.C.accent)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
     }
 
@@ -1250,7 +1292,7 @@ struct BioEditor: View {
                         onSave(bio.trimmingCharacters(in: .whitespacesAndNewlines))
                         dismiss()
                     }
-                    .foregroundStyle(Theme.C.accent)
+                    .orangeToolbarButton()
                 }
             }
         }
@@ -1291,10 +1333,11 @@ struct TagEditor: View {
                                 } label: {
                                     Text(L10n.string(t))
                                         .font(Theme.F.caption)
-                                        .foregroundStyle(selected.contains(t) ? Theme.C.leaf : Theme.C.textMuted)
+                                        .foregroundStyle(selected.contains(t) ? Theme.C.accent : Theme.C.textMuted)
                                         .padding(.vertical, 8).padding(.horizontal, 14)
-                                        .background(selected.contains(t) ? Theme.C.leafSoft : Color.clear)
+                                        .background(selected.contains(t) ? Theme.C.tint : Color.clear)
                                         .clipShape(Capsule())
+                                        .contentShape(Capsule())
                                         .overlay(
                                             Capsule().stroke(
                                                 selected.contains(t) ? Color.clear : Theme.C.border,
@@ -1317,7 +1360,7 @@ struct TagEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { onSave(Array(selected)); dismiss() }
-                        .foregroundStyle(Theme.C.accent)
+                        .orangeToolbarButton()
                 }
             }
         }
@@ -1362,9 +1405,9 @@ struct BoundaryEditor: View {
                                         } label: {
                                             Text(L10n.string(o))
                                                 .font(Theme.F.caption)
-                                                .foregroundStyle(values[item.k] == o ? Theme.C.leaf : Theme.C.textMuted)
+                                                .foregroundStyle(values[item.k] == o ? Theme.C.accent : Theme.C.textMuted)
                                                 .padding(.vertical, 7).padding(.horizontal, 13)
-                                                .background(values[item.k] == o ? Theme.C.leafSoft : Color.clear)
+                                                .background(values[item.k] == o ? Theme.C.tint : Color.clear)
                                                 .clipShape(Capsule())
                                                 .overlay(
                                                     Capsule().stroke(
@@ -1397,7 +1440,7 @@ struct BoundaryEditor: View {
                         onSave(out)
                         dismiss()
                     }
-                    .foregroundStyle(Theme.C.accent)
+                    .orangeToolbarButton()
                 }
             }
         }
@@ -1487,7 +1530,7 @@ struct RegistrationCardEditor: View {
                                     .font(Theme.F.body)
                                     .foregroundStyle(Theme.C.text)
                             }
-                            .tint(Theme.C.leaf)
+                            .tint(Theme.C.accent)
                         }
 
                         choices(title: "来到这里，你更想…", options: RegistrationOptions.connectionIntents, selection: $profile.connectionIntent)
@@ -1557,7 +1600,7 @@ struct RegistrationCardEditor: View {
                                     .foregroundStyle(Theme.C.textMuted)
                             }
                         }
-                        .tint(Theme.C.leaf)
+                        .tint(Theme.C.accent)
                     }
                     .padding(Theme.S.xl)
                 }
@@ -1574,7 +1617,7 @@ struct RegistrationCardEditor: View {
                         onSave(profile)
                         dismiss()
                     }
-                    .foregroundStyle(Theme.C.accent)
+                    .orangeToolbarButton()
                     .disabled(!isReady)
                 }
             }
@@ -1600,11 +1643,12 @@ struct RegistrationCardEditor: View {
         Button(action: action) {
             Text(L10n.string(title))
                 .font(Theme.F.caption)
-                .foregroundStyle(selected ? Theme.C.leaf : Theme.C.textMuted)
+                .foregroundStyle(selected ? Theme.C.accent : Theme.C.textMuted)
                 .padding(.vertical, 8)
                 .padding(.horizontal, 13)
-                .background(selected ? Theme.C.leafSoft : Color.clear)
+                .background(selected ? Theme.C.tint : Color.clear)
                 .clipShape(Capsule())
+                .contentShape(Capsule())
                 .overlay(Capsule().stroke(selected ? Color.clear : Theme.C.border, lineWidth: 1))
         }
         .buttonStyle(.plain)

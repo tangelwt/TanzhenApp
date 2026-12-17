@@ -20,7 +20,7 @@ struct PublicMomentsView: View {
                 ProgressView()
             } else if let moments {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Theme.S.lg) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         header(moments.profile)
 
                         if moments.posts.isEmpty {

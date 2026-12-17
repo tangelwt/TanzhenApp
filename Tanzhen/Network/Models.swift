@@ -20,7 +20,7 @@ enum Visibility: String, Codable, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .public: "sparkles"
-        case .companions: "leaf"
+        case .companions: "person.2"
         case .private: "lock"
         }
     }

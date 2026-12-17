@@ -32,7 +32,7 @@ struct ComposeView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(L10n.string(busy ? "保存中…" : "完成")) { Task { await submit() } }
-                            .foregroundStyle(canSubmit ? Theme.C.accent : Theme.C.textMuted)
+                            .orangeToolbarButton()
                             .disabled(!canSubmit || busy)
                     }
                 }
