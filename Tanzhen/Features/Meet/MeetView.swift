@@ -18,6 +18,9 @@ struct MeetView: View {
     @State private var segment = 0
     /// 横幅点进去的提问历史；带上当天这道题，接口失败时回退它的单题详情。
     @State private var dailyQuestionHistory: DailyQuestion?
+    /// 格式筛选（设计稿 Show moments）：默认全部，不持久化，每次进遇见都是全部。
+    @State private var formatFilter: MomentFormatFilter = .all
+    @State private var showingFormatFilter = false
 
     var body: some View {
         NavigationStack {
@@ -28,8 +31,21 @@ struct MeetView: View {
                             .padding(.top, Theme.S.sm)
                     } else {
                         SlowQuestionBanner { daily in dailyQuestionHistory = daily }
-                        SlowSubnav(titles: ["广场", "好友空间"], selection: $segment)
-                            .padding(.top, 14)
+                        HStack(spacing: 0) {
+                            SlowSubnav(titles: ["广场", "好友空间"], selection: $segment)
+                            Button {
+                                showingFormatFilter = true
+                            } label: {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.system(size: 18, weight: .regular))
+                                    .foregroundStyle(formatFilter == .all ? Theme.C.textSoft : Theme.C.accent)
+                                    .frame(width: 44, height: 48)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("显示片刻")
+                        }
+                        .padding(.top, 14)
                         momentPool
                         if needsIntroductionCard {
                             introductionPrompt
@@ -55,6 +71,11 @@ struct MeetView: View {
                     .orangeToolbarButton()
                     .accessibilityLabel("写下一段片刻")
                 }
+            }
+            .sheet(isPresented: $showingFormatFilter) {
+                formatFilterSheet
+                    .presentationDetents([.height(340)])
+                    .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $composing) {
                 ComposeView(defaultMood: nil) {
@@ -220,7 +241,9 @@ struct MeetView: View {
         let source = segment == 1 ? vm.friendPosts : vm.timelinePosts
         let mutedIDs = session.me.map { MutedAuthorsStore.ids(for: $0.id, in: mutedAuthors) } ?? []
         return source.filter {
-            !session.locallyBlockedUserIDs.contains($0.userId) && !mutedIDs.contains($0.userId)
+            !session.locallyBlockedUserIDs.contains($0.userId)
+                && !mutedIDs.contains($0.userId)
+                && formatFilter.matches($0)
         }
     }
 
@@ -230,6 +253,18 @@ struct MeetView: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: Theme.S.sm) {
+            if formatFilter != .all {
+                Text("这个格式下暂时没有片刻。")
+                    .font(Theme.F.body)
+                    .foregroundStyle(Theme.C.text)
+                Text("换个格式看看，或者回到全部慢慢读。")
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Theme.C.textMuted)
+                    .lineSpacing(4)
+                Button("显示全部格式") { formatFilter = .all }
+                    .buttonStyle(OutlineButtonStyle())
+                    .padding(.top, Theme.S.xs)
+            } else {
             Text(segment == 1 ? "好友空间还很安静。" : "这里暂时很安静。")
                 .font(Theme.F.body)
                 .foregroundStyle(Theme.C.text)
@@ -242,10 +277,91 @@ struct MeetView: View {
             Button("写下一段片刻") { composing = true }
                 .buttonStyle(OutlineButtonStyle())
                 .padding(.top, Theme.S.xs)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
         .padding(.top, Theme.S.lg)
+    }
+
+    /// 设计稿 Show moments：底部 sheet，衬线标题 + 关闭 X，选项行 + 选中打勾。
+    private var formatFilterSheet: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("显示片刻")
+                    .font(Theme.F.heading)
+                    .foregroundStyle(Theme.C.text)
+                Spacer()
+                Button {
+                    showingFormatFilter = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.C.textSoft)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭")
+            }
+            .padding(.bottom, Theme.S.sm)
+
+            ForEach(MomentFormatFilter.allCases, id: \.self) { option in
+                if option != .all {
+                    Rectangle().fill(Theme.C.border).frame(height: 1)
+                }
+                Button {
+                    formatFilter = option
+                    showingFormatFilter = false
+                } label: {
+                    HStack {
+                        Text(L10n.string(option.title))
+                            .font(Theme.F.body)
+                            .foregroundStyle(Theme.C.text)
+                        Spacer()
+                        if formatFilter == option {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.C.accent)
+                        }
+                    }
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(formatFilter == option ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Theme.S.xl)
+        .padding(.top, Theme.S.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.C.bg)
+    }
+}
+
+/// 遇见格式筛选：本地按帖子图片/视频字段分，不改服务端。
+enum MomentFormatFilter: CaseIterable {
+    case all, textOnly, photos, videos
+
+    var title: String {
+        switch self {
+        case .all: return "全部格式"
+        case .textOnly: return "纯文字"
+        case .photos: return "图片"
+        case .videos: return "视频"
+        }
+    }
+
+    func matches(_ post: Post) -> Bool {
+        let hasPhotos = !(post.images?.isEmpty ?? true)
+        let hasVideo = post.video != nil
+        switch self {
+        case .all: return true
+        case .textOnly: return !hasPhotos && !hasVideo
+        case .photos: return hasPhotos
+        case .videos: return hasVideo
+        }
     }
 }
 
