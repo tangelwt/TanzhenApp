@@ -122,19 +122,31 @@ struct AssistantPolishSheet: View {
                     .background(Theme.C.accentSoft)
                     .clipShape(Capsule())
 
-                Picker("模式", selection: $mode) {
-                    Text("润色草稿").tag(AssistantPolishMode.polish)
-                    Text("想开口").tag(AssistantPolishMode.opener)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: mode) { _, _ in
-                    suggestions = []
-                    notice = nil
+                // 六个场景两列排开，整块可点；选中浅橙底+陶土字。
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Theme.S.sm) {
+                    ForEach([AssistantPolishMode.polish, .opener, .apology, .boundary, .gratitude, .invitation], id: \.self) { item in
+                        Button {
+                            mode = item
+                            suggestions = []
+                            notice = nil
+                        } label: {
+                            Text(L10n.string(item.title))
+                                .font(Theme.F.caption.weight(.semibold))
+                                .foregroundStyle(mode == item ? Theme.C.accent : Theme.C.textMuted)
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .background(mode == item ? Theme.C.accentSoft : Theme.C.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous)
+                                        .stroke(mode == item ? Theme.C.accentMuted : Theme.C.border, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(mode == item ? [.isButton, .isSelected] : .isButton)
+                    }
                 }
 
-                Text(L10n.string(mode == .polish
-                     ? "把你写好的话放这里，我帮你顺一顺，意思不变。"
-                     : "简单说说你想聊什么，或对方刚说了什么。只填你愿意分享的，不必写全。"))
+                Text(L10n.string(mode.hint))
                     .font(Theme.F.caption)
                     .foregroundStyle(Theme.C.textMuted)
 
