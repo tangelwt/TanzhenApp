@@ -496,6 +496,8 @@ struct ChatView: View {
                      : L10n.format("亲爱的 %@：", session.me?.displayName ?? L10n.string("我")))
                     .font(.system(.body, design: .serif))
                     .foregroundStyle(Color(hex: 0x453B32))
+                    .padding(.trailing, 64)
+                    .frame(minHeight: 54, alignment: .topLeading)
 
                 letterContent(message, isMine: isMine) { image in
                     fullScreenImage = ChatFullScreenImage(image: image)
@@ -801,6 +803,8 @@ struct ChatView: View {
             Text(L10n.format("亲爱的 %@：", session.me?.displayName ?? L10n.string("我")))
                 .font(.system(.body, design: .serif))
                 .foregroundStyle(Color(hex: 0x453B32))
+                .padding(.trailing, 64)
+                .frame(minHeight: 54, alignment: .topLeading)
 
             burnLetterContent(message)
 
@@ -1197,6 +1201,8 @@ struct ChatView: View {
                         .font(.system(.body, design: .serif))
                         .foregroundStyle(Color(hex: 0x453B32))
                         .padding(.trailing, 64)
+                        // 给右上邮票留足高度，正文从邮票下方开始，不被挡字。
+                        .frame(minHeight: 54, alignment: .topLeading)
 
                     ForEach($letterBlocks) { $block in
                         letterBlockEditor($block)
@@ -1229,12 +1235,9 @@ struct ChatView: View {
                     letterStamp.padding(.top, 13).padding(.trailing, 17)
                 }
                 .contentShape(Rectangle())
-                .onTapGesture {
-                    letterComposerActivated = true
-                    if letterBlockFocused == nil {
-                        letterBlockFocused = letterBlocks.first(where: { $0.text != nil })?.id
-                    }
-                }
+                // 整幅信纸可点：同时手势不抢编辑器自身的光标定位，
+                // 点空白处（包括扩大的下半幅）也聚焦到最后一个文字段。
+                .simultaneousGesture(TapGesture().onEnded { focusLetterEditor() })
                 .padding(.horizontal, Theme.S.screenH)
                 .padding(.vertical, Theme.S.md)
             }
@@ -1252,9 +1255,34 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: Theme.S.sm) {
-                if letterComposerActivated {
-                    burnAfterReadToggle
-                    HStack(spacing: Theme.S.sm) {
+                if letterComposerActivated, letterBurnAfterRead {
+                    Text(letterAssistantUsed
+                         ? "读完合上后化作灰烬，双方都不再保留正文；这封草稿已经过 AI 助手润色，勾选焚毁撤不回那一步。截图和拍照也防不住。"
+                         : "读完合上后化作灰烬，双方都不再保留正文，AI 助手不参与。截图和拍照防不住，它不是绝对保密。")
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                // 阅后即焚、加号、润色、语音与寄出同一行，键盘上方只占一行。
+                HStack(spacing: Theme.S.sm) {
+                    if letterComposerActivated {
+                        Button {
+                            letterBurnAfterRead.toggle()
+                        } label: {
+                            Image(systemName: letterBurnAfterRead ? "flame.fill" : "flame")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(letterBurnAfterRead ? .white : Theme.C.accent)
+                                .frame(width: 44, height: 44)
+                                .background(letterBurnAfterRead ? Theme.C.accentBtn : Theme.C.surfaceMuted)
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.isSending)
+                        .accessibilityLabel(letterBurnAfterRead ? "阅后即焚已打开" : "打开阅后即焚")
+
                         mediaMenu
 
                         // 阅后即焚的信禁用 DeepSeek 助手：正文不经过第三方 AI。
@@ -1281,29 +1309,27 @@ struct ChatView: View {
                         .buttonStyle(.plain)
                         .disabled(vm.isSending || letterVoiceCount >= 4)
                         .accessibilityLabel("插入语音")
-
-                        Spacer(minLength: 0)
                     }
-                }
 
-                Button {
-                    Task { await sendComposerContent() }
-                } label: {
-                    if vm.isSending {
-                        ProgressView()
-                            .tint(.white)
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                    } else {
-                        Label("寄出这封信", systemImage: "envelope")
-                            .font(Theme.F.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 52)
+                    Button {
+                        Task { await sendComposerContent() }
+                    } label: {
+                        if vm.isSending {
+                            ProgressView()
+                                .tint(.white)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                        } else {
+                            Label("寄出这封信", systemImage: "envelope")
+                                .font(Theme.F.caption.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                        }
                     }
+                    .foregroundStyle(.white)
+                    .background(canSendLetter ? Theme.C.accentBtn : Color(hex: 0xD58A68), in: Capsule())
+                    .buttonStyle(.plain)
+                    .disabled(!canSendLetter || vm.isSending)
+                    .accessibilityLabel("寄出这封信")
                 }
-                .foregroundStyle(.white)
-                .background(canSendLetter ? Theme.C.accentBtn : Color(hex: 0xD58A68), in: Capsule())
-                .buttonStyle(.plain)
-                .disabled(!canSendLetter || vm.isSending)
-                .accessibilityLabel("寄出这封信")
             }
             .padding(.horizontal, Theme.S.screenH)
             .padding(.vertical, 10)
@@ -1333,28 +1359,17 @@ struct ChatView: View {
         }
     }
 
-    /// 写信页可选「阅后即焚」，默认关。小字如实说明边界，不宣称绝对保密。
-    private var burnAfterReadToggle: some View {
-        VStack(alignment: .leading, spacing: Theme.S.sm) {
-            Divider().overlay(Theme.C.borderSoft)
-            Toggle(isOn: $letterBurnAfterRead) {
-                Label("阅后即焚", systemImage: "flame")
-                    .font(Theme.F.body)
-                    .foregroundStyle(Theme.C.text)
-            }
-            .tint(Theme.C.accent)
-            .disabled(vm.isSending)
-            Text(letterBurnAfterRead
-                 ? (letterAssistantUsed
-                    ? "对方读完合上后，这封信会化作灰烬，双方都不再保留正文；你这台手机上寄出后也只留一行灰烬占位。注意：这封草稿已经经过 AI 助手润色，勾选焚毁撤不回那一步。截图和拍照也防不住，请只写你愿意被这样留下的内容。"
-                    : "对方读完合上后，这封信会化作灰烬，双方都不再保留正文；你这台手机上寄出后也只留一行灰烬占位。AI 助手不会参与这封信。但截图和拍照防不住，请只写你愿意被这样留下的内容。")
-                 : "打开后，对方读完合上，这封信就会化作灰烬。截图和拍照防不住，它不是绝对保密。")
-                .font(Theme.F.tiny)
-                .foregroundStyle(Theme.C.textMuted)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
+    /// 点信纸任意处聚焦：落在最后一个文字段；已聚焦时先失焦再聚焦，
+    /// 保证键盘被收起后点空白处能重新弹出来。
+    private func focusLetterEditor() {
+        letterComposerActivated = true
+        guard let target = letterBlocks.last(where: { $0.text != nil })?.id else { return }
+        if letterBlockFocused == target {
+            letterBlockFocused = nil
+            DispatchQueue.main.async { letterBlockFocused = target }
+        } else {
+            letterBlockFocused = target
         }
-        .padding(.top, Theme.S.sm)
     }
 
     @ViewBuilder
@@ -1371,6 +1386,12 @@ struct ChatView: View {
             .font(.system(size: 16.5, design: .serif))
             .foregroundStyle(Color(hex: 0x453B32))
             .lineLimit(1...12)
+            .frame(
+                maxWidth: .infinity,
+                minHeight: letterBlocks.count == 1 ? 300 : nil,
+                alignment: .topLeading
+            )
+            .contentShape(Rectangle())
             .focused($letterBlockFocused, equals: block.wrappedValue.id)
             .onChange(of: letterBlockFocused) { _, focused in
                 if focused == block.wrappedValue.id { focusedLetterBlockID = focused }
