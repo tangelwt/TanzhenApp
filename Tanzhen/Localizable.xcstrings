@@ -25099,6 +25099,98 @@
           }
         }
       }
+    },
+    "复制分享链接": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy share link"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有リンクをコピー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "공유 링크 복사"
+          }
+        }
+      }
+    },
+    "已复制分享链接": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share link copied"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有リンクをコピーしました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "공유 링크를 복사했어요"
+          }
+        }
+      }
+    },
+    "分享探真": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share TalkZen"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZenを共有"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZen 공유하기"
+          }
+        }
+      }
+    },
+    "探真 TalkZen，在这里，慢慢做真实的自己 https://aipeini.cn/download": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZen — here, slowly be your real self https://aipeini.cn/download"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZen — ここでは、ゆっくり本当の自分に https://aipeini.cn/download"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TalkZen — 이곳에서, 천천히 진짜 자신이 되어 보세요 https://aipeini.cn/download"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

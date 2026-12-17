@@ -411,6 +411,8 @@ private struct CornerSettingsView: View {
     @State private var showFinalDeleteConfirm = false
     @State private var doc: DocKind?
     @State private var error: String?
+    @State private var showShareCopiedToast = false
+    @State private var shareToastTask: Task<Void, Never>?
     @AppStorage(MutedAuthorsStore.storageKey) private var mutedAuthors = Data()
 
     var body: some View {
@@ -429,6 +431,8 @@ private struct CornerSettingsView: View {
                 mutedCard
                 docsCard
                     .padding(.top, Theme.S.md)
+                shareCard
+                    .padding(.top, Theme.S.md)
                 dangerCard
                     .padding(.top, Theme.S.md)
             }
@@ -438,6 +442,7 @@ private struct CornerSettingsView: View {
         .tabBackdrop()
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
+        .shareCopiedToast(isPresented: showShareCopiedToast)
         .sheet(item: $doc) { DocView(kind: $0) }
     }
 
@@ -522,6 +527,54 @@ private struct CornerSettingsView: View {
             }
         }
         .card(padding: 0)
+    }
+
+    /// 分享探真：系统分享面板，或复制带文案的下载链接粘到别处。
+    private var shareCard: some View {
+        VStack(spacing: 0) {
+            ShareLink(item: TanzhenShare.downloadURL) {
+                shareRow(icon: "square.and.arrow.up", title: L10n.string("分享探真"))
+            }
+            .buttonStyle(.plain)
+
+            settingsDivider
+
+            CopyShareLinkButton(onCopied: flashShareCopiedToast) { copied in
+                shareRow(
+                    icon: copied ? "checkmark" : "doc.on.doc",
+                    title: L10n.string(copied ? "已复制分享链接" : "复制分享链接"),
+                    color: copied ? Theme.C.accent : Theme.C.text
+                )
+            }
+        }
+        .card(padding: 0)
+    }
+
+    private func shareRow(icon: String, title: String, color: Color = Theme.C.text) -> some View {
+        HStack(spacing: Theme.S.md) {
+            Image(systemName: icon)
+                .font(.system(size: 17))
+                .frame(width: 21)
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(Theme.F.body)
+                .foregroundStyle(color)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Theme.S.lg)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func flashShareCopiedToast() {
+        shareToastTask?.cancel()
+        withAnimation { showShareCopiedToast = true }
+        shareToastTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            withAnimation { showShareCopiedToast = false }
+        }
     }
 
     private var dangerCard: some View {

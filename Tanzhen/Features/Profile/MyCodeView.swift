@@ -1,6 +1,66 @@
 import SwiftUI
 import CoreImage.CIFilterBuiltins
 
+/// 分享探真共用入口：系统分享面板与「复制分享链接」用同一条下载链接。
+/// 复制的是带一句文案的链接，粘到微信等地方对方能直接点开下载。
+enum TanzhenShare {
+    static let downloadURL = URL(string: "https://aipeini.cn/download")!
+
+    static var copyText: String {
+        L10n.string("探真 TalkZen，在这里，慢慢做真实的自己 https://aipeini.cn/download")
+    }
+
+    static func copyLink() {
+        UIPasteboard.general.string = copyText
+    }
+}
+
+/// 「复制分享链接」按钮：点击复制，标签短暂变成已复制状态，
+/// 并通过 onCopied 让宿主页面弹出轻提示。我的 ID 页与设置页共用。
+struct CopyShareLinkButton<LabelContent: View>: View {
+    var onCopied: () -> Void = {}
+    @ViewBuilder var label: (Bool) -> LabelContent
+
+    @State private var copied = false
+    @State private var resetTask: Task<Void, Never>?
+
+    var body: some View {
+        Button {
+            TanzhenShare.copyLink()
+            withAnimation { copied = true }
+            onCopied()
+            resetTask?.cancel()
+            resetTask = Task {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                withAnimation { copied = false }
+            }
+        } label: {
+            label(copied)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+extension View {
+    /// 复制分享链接后的轻提示：底部小胶囊，宿主负责 2 秒后置回 false。
+    func shareCopiedToast(isPresented: Bool) -> some View {
+        overlay(alignment: .bottom) {
+            if isPresented {
+                Text("已复制分享链接")
+                    .font(Theme.F.caption)
+                    .foregroundStyle(Theme.C.toastForeground)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 18)
+                    .background(Theme.C.toastBackground, in: Capsule())
+                    .padding(.bottom, Theme.S.huge)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
 /// 我的二维码。
 /// 别人扫到之后看到的是认识卡，不会看到私密记录。
 /// 扫到只是找到人；对方同意后才会成为同频。
@@ -10,6 +70,8 @@ struct MyCodeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
     @State private var editingPublicID = false
+    @State private var showShareCopiedToast = false
+    @State private var shareToastTask: Task<Void, Never>?
 
     private var publicID: String {
         session.me?.publicId ?? me.publicId
@@ -79,7 +141,7 @@ struct MyCodeView: View {
                     }
                     .buttonStyle(.plain)
 
-                    ShareLink(item: URL(string: "https://aipeini.cn/download")!) {
+                    ShareLink(item: TanzhenShare.downloadURL) {
                         Label("邀请好友下载探真", systemImage: "square.and.arrow.up")
                             .font(Theme.F.button)
                             .foregroundStyle(Theme.C.textSoft)
@@ -94,6 +156,24 @@ struct MyCodeView: View {
                     }
                     .accessibilityLabel("邀请好友下载探真")
 
+                    CopyShareLinkButton(onCopied: flashShareCopiedToast) { copied in
+                        Label(
+                            L10n.string(copied ? "已复制分享链接" : "复制分享链接"),
+                            systemImage: copied ? "checkmark" : "doc.on.doc"
+                        )
+                        .font(Theme.F.button)
+                        .foregroundStyle(copied ? Theme.C.accent : Theme.C.textSoft)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Theme.C.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.R.button))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.R.button)
+                                .stroke(Theme.C.border, lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
+                    }
+
                     Spacer()
                     Spacer()
                 }
@@ -101,6 +181,7 @@ struct MyCodeView: View {
             }
             .navigationTitle("我的 ID")
             .navigationBarTitleDisplayMode(.inline)
+            .shareCopiedToast(isPresented: showShareCopiedToast)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }.orangeToolbarButton()
@@ -111,6 +192,16 @@ struct MyCodeView: View {
             EditPublicIDView(currentID: publicID) { updated in
                 session.me = updated
             }
+        }
+    }
+
+    private func flashShareCopiedToast() {
+        shareToastTask?.cancel()
+        withAnimation { showShareCopiedToast = true }
+        shareToastTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            withAnimation { showShareCopiedToast = false }
         }
     }
 
