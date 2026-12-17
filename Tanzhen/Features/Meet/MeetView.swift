@@ -1227,6 +1227,10 @@ private struct DailyQuestionHistoryView: View {
     @State private var posts: [DailyQuestion]?
     @State private var fellBack = false
     @State private var loadGeneration = 0
+    /// 慢客厅官方账号资料（只为作者行头像）：每日一问接口不下发作者头像，
+    /// 登录用户按官方探真 ID 查一次资料拿 avatarId；游客头像接口需登录，
+    /// 且游客修剪非插画头像，保持占位图。
+    @State private var officialProfile: PublicProfile?
 
     var body: some View {
         Group {
@@ -1243,7 +1247,19 @@ private struct DailyQuestionHistoryView: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
         }
-        .task { await load() }
+        .task {
+            async let questions: Void = load()
+            async let official: Void = loadOfficialProfile()
+            _ = await (questions, official)
+        }
+    }
+
+    private func loadOfficialProfile() async {
+        guard !isGuest, officialProfile == nil else { return }
+        // 慢客厅官方账号探真 ID（users.id=33）。
+        if let lookup = try? await API.shared.lookup(publicId: "9U3VFS3L") {
+            officialProfile = lookup.profile
+        }
     }
 
     private func historyList(_ posts: [DailyQuestion]) -> some View {
@@ -1291,15 +1307,19 @@ private struct DailyQuestionHistoryView: View {
     private func spread(_ post: DailyQuestion, isLatest: Bool) -> some View {
         VStack(alignment: .leading, spacing: Theme.S.md) {
             HStack(spacing: Theme.S.md) {
-                ZStack {
-                    Theme.C.tint
-                    Image(systemName: "sunset")
-                        .font(.system(size: 17, weight: .light))
-                        .foregroundStyle(Theme.C.accentDeep)
+                if let officialProfile {
+                    ProfileAvatar(userID: officialProfile.id, avatarID: officialProfile.avatarId, size: 40)
+                } else {
+                    ZStack {
+                        Theme.C.tint
+                        Image(systemName: "sunset")
+                            .font(.system(size: 17, weight: .light))
+                            .foregroundStyle(Theme.C.accentDeep)
+                    }
+                    .frame(width: 40, height: 40)
+                    .clipShape(Circle())
+                    .accessibilityHidden(true)
                 }
-                .frame(width: 40, height: 40)
-                .clipShape(Circle())
-                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: Theme.S.xs) {
                     Text("慢客厅")
