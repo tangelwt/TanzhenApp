@@ -462,7 +462,7 @@ struct GuestEncounterView: View {
                     VStack(alignment: .leading, spacing: Theme.S.xs) {
                         Text(moment.authorNickname ?? L10n.string("探真人"))
                             .font(Theme.F.name)
-                        Text(moment.date, style: .relative)
+                        Text(RelativeTime.of(moment.date))
                             .font(Theme.F.tiny)
                             .foregroundStyle(Theme.C.textMuted)
                     }
@@ -1305,7 +1305,7 @@ private struct DailyQuestionHistoryView: View {
                     Text("慢客厅")
                         .font(Theme.F.name)
                         .foregroundStyle(Theme.C.text)
-                    Text(post.date.formatted(date: .abbreviated, time: .omitted))
+                    Text(RelativeTime.of(post.date))
                         .font(Theme.F.tiny)
                         .foregroundStyle(Theme.C.textMuted)
                 }
@@ -1524,7 +1524,7 @@ private struct GuestDailyQuestionView: View {
                                 Text(response.authorNickname ?? L10n.string("探真人"))
                                     .font(Theme.F.caption.weight(.semibold))
                                     .foregroundStyle(Theme.C.text)
-                                Text(response.date, style: .relative)
+                                Text(RelativeTime.of(response.date))
                                     .font(Theme.F.tiny)
                                     .foregroundStyle(Theme.C.textMuted)
                             }

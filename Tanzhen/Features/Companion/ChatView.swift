@@ -690,7 +690,7 @@ struct ChatView: View {
                     .foregroundStyle(Theme.C.textDecorative)
             }
             Spacer(minLength: Theme.S.sm)
-            Text(Self.burnPlaceholderDateText(message.burnPlaceholderDate))
+            Text(RelativeTime.of(message.burnPlaceholderDate))
                 .font(Theme.F.tiny)
                 .foregroundStyle(Theme.C.textMuted)
         }
@@ -703,14 +703,6 @@ struct ChatView: View {
             }
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private static func burnPlaceholderDateText(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale.current
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
-        return formatter.string(from: date)
     }
 
     private func burnWithoutReading(_ message: ChatMessage) async {

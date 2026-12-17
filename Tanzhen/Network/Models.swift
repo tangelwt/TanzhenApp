@@ -1309,12 +1309,17 @@ enum Pseudonym {
     }
 }
 
+/// 全 App 统一时间显示：7 天内相对时间，超过 7 天 yy.MM.dd（如 26.12.25，
+/// 两位数补零、无后缀、四语共用同一格式）。
 enum RelativeTime {
     static func of(_ date: Date) -> String {
         let s = Int(Date().timeIntervalSince(date))
         if s < 60 { return L10n.string("刚刚") }
         if s < 3600 { return L10n.format("%lld分钟前", Int64(s / 60)) }
         if s < 86400 { return L10n.format("%lld小时前", Int64(s / 3600)) }
-        return L10n.format("%lld天前", Int64(s / 86400))
+        if s < 2 * 86400 { return L10n.string("昨天") }
+        if s < 7 * 86400 { return L10n.format("%lld天前", Int64(s / 86400)) }
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%02d.%02d.%02d", (c.year ?? 0) % 100, c.month ?? 0, c.day ?? 0)
     }
 }
