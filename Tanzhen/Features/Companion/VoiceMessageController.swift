@@ -9,10 +9,14 @@ private enum VoiceRecordingPhase {
 }
 
 struct VoiceRecorderSheet: View {
+    /// 确认按钮文案：慢信为「插入这段语音」，气泡模式为「发送这段语音」。
+    var confirmTitle: String = "插入这段语音"
     let onSend: (Data, Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var recorder = VoiceMessageRecorder()
+    @StateObject private var previewPlayer = ChatVoicePlayer()
+    @State private var previewID = UUID().uuidString
 
     var body: some View {
         NavigationStack {
@@ -38,12 +42,10 @@ struct VoiceRecorderSheet: View {
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(Theme.R.sheet)
         .task { await recorder.preparePermission() }
-        .onChange(of: recorder.phase) { _, phase in
-            guard phase == .ready, let prepared = recorder.preparedVoice() else { return }
-            onSend(prepared.data, prepared.durationMs)
-            dismiss()
+        .onDisappear {
+            previewPlayer.stop()
+            recorder.cleanup()
         }
-        .onDisappear { recorder.cleanup() }
     }
 
     @ViewBuilder
@@ -57,7 +59,7 @@ struct VoiceRecorderSheet: View {
                     .font(Theme.F.heading)
                     .foregroundStyle(Theme.C.text)
                     .multilineTextAlignment(.center)
-                Text("探真只会在你点击结束后发送录音；收到后只保存在双方手机。可以在系统设置中重新允许麦克风权限。")
+                Text("录完会先给你听一遍，确认后才插入信件；收到后只保存在双方手机。可以在系统设置中重新允许麦克风权限。")
                     .font(Theme.F.caption)
                     .foregroundStyle(Theme.C.textMuted)
                     .multilineTextAlignment(.center)
@@ -78,7 +80,7 @@ struct VoiceRecorderSheet: View {
                 switch recorder.phase {
                 case .idle:
                     recordButton
-                    Text("最长 60 秒。点击结束后会直接发送。")
+                    Text("最长 60 秒。录完先听一遍，确认后再插入。")
                         .font(Theme.F.caption)
                         .foregroundStyle(Theme.C.textMuted)
                         .multilineTextAlignment(.center)
@@ -91,13 +93,39 @@ struct VoiceRecorderSheet: View {
                             .background(Theme.C.danger)
                             .clipShape(Circle())
                     }
-                    .accessibilityLabel("结束并发送录音")
-                    Text("正在录音…点击结束即发送")
+                    .accessibilityLabel("结束录音")
+                    Text("正在录音…点击结束，先听一遍确认")
                         .font(Theme.F.caption)
                         .foregroundStyle(Theme.C.danger)
                 case .ready:
-                    ProgressView("正在发送…")
-                        .tint(Theme.C.accent)
+                    previewBar
+                    Text("听一遍，确认没问题再插入；不满意可以重录或删除。")
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.textMuted)
+                        .multilineTextAlignment(.center)
+                    HStack(spacing: Theme.S.md) {
+                        Button("重新录制") {
+                            previewPlayer.stop()
+                            recorder.discardPreview()
+                            previewID = UUID().uuidString
+                        }
+                        .buttonStyle(OutlineButtonStyle())
+                        Button {
+                            previewPlayer.stop()
+                            recorder.discardPreview()
+                            dismiss()
+                        } label: {
+                            Text("删除录音").foregroundStyle(Theme.C.danger)
+                        }
+                        .buttonStyle(OutlineButtonStyle())
+                    }
+                    Button(L10n.string(confirmTitle)) {
+                        previewPlayer.stop()
+                        guard let prepared = recorder.preparedVoice() else { return }
+                        onSend(prepared.data, prepared.durationMs)
+                        dismiss()
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
                 }
 
                 if let error = recorder.error {
@@ -108,6 +136,49 @@ struct VoiceRecorderSheet: View {
                 }
             }
         }
+    }
+
+    /// 录完预览：波纹框 + 播放/暂停 + 时长，确认前可自听。
+    private var previewBar: some View {
+        let attachment = ChatVoiceAttachment(id: previewID, durationMs: recorder.durationMs)
+        let isPlaying = previewPlayer.playingID == previewID && !previewPlayer.isPaused
+        return HStack(spacing: Theme.S.md) {
+            Button {
+                guard let data = recorder.previewData() else { return }
+                previewPlayer.toggle(voice: attachment, data: data)
+            } label: {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.C.accentBtn)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.string(isPlaying ? "暂停预览" : "播放预览"))
+            Image(systemName: "waveform")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(Theme.C.accent)
+            if isPlaying {
+                ProgressView(value: previewPlayer.progress)
+                    .tint(Theme.C.accent)
+            } else {
+                Spacer(minLength: 0)
+            }
+            Text(recorder.durationText)
+                .font(Theme.F.caption)
+                .foregroundStyle(Theme.C.textMuted)
+                .monospacedDigit()
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity)
+        .background(Theme.C.accentSoft)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous)
+                .stroke(Theme.C.borderSoft, lineWidth: 1)
+        )
     }
 
     private var recordButton: some View {
@@ -238,6 +309,19 @@ private final class VoiceMessageRecorder: NSObject, ObservableObject, AVAudioRec
         return (data, durationMs)
     }
 
+    /// 预览播放用的录音数据（确认前只在本机临时文件里）。
+    func previewData() -> Data? {
+        guard phase == .ready, let recordingURL else { return nil }
+        return try? Data(contentsOf: recordingURL)
+    }
+
+    /// 重录/删除：丢弃预览录音回到待录状态。
+    func discardPreview() {
+        guard phase == .ready else { return }
+        discardRecording()
+        error = nil
+    }
+
     func cleanup() {
         discardRecording()
         deactivateAudioSession()
@@ -338,6 +422,7 @@ private final class VoiceMessageRecorder: NSObject, ObservableObject, AVAudioRec
 @MainActor
 final class ChatVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var playingID: String?
+    @Published private(set) var isPaused = false
     @Published private(set) var downloadingID: String?
     @Published private(set) var failedID: String?
     @Published private(set) var progress: Double = 0
@@ -358,7 +443,7 @@ final class ChatVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func toggle(ownerID: Int, peerID: Int, voice: ChatVoiceAttachment) async {
         if playingID == voice.id {
-            stop()
+            togglePause()
             return
         }
 
@@ -387,7 +472,7 @@ final class ChatVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// 播放仍需一个临时文件给 AVAudioPlayer，stop 时即删（见 stopAudioResources）。
     func toggle(voice: ChatVoiceAttachment, data: Data) {
         if playingID == voice.id {
-            stop()
+            togglePause()
             return
         }
         stop()
@@ -418,6 +503,7 @@ final class ChatVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             self.player = player
             downloadingID = nil
             playingID = voice.id
+            isPaused = false
             progress = 0
             timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.updateProgress() }
@@ -430,9 +516,36 @@ final class ChatVoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
+    /// 播放中轻点暂停、暂停时轻点继续（预览与收到语音同一逻辑）。
+    private func togglePause() {
+        guard let player else { stop(); return }
+        if isPaused {
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .spokenAudio)
+                try session.setActive(true)
+            } catch {
+                stop()
+                return
+            }
+            guard player.play() else { stop(); return }
+            isPaused = false
+            timer?.invalidate()
+            timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.updateProgress() }
+            }
+        } else {
+            player.pause()
+            timer?.invalidate()
+            timer = nil
+            isPaused = true
+        }
+    }
+
     func stop() {
         loadGeneration = UUID()
         playingID = nil
+        isPaused = false
         downloadingID = nil
         progress = 0
         stopAudioResources()

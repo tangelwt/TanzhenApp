@@ -202,7 +202,7 @@ struct ChatView: View {
             .ignoresSafeArea()
         }
         .sheet(isPresented: $showVoiceRecorder) {
-            VoiceRecorderSheet { data, durationMs in
+            VoiceRecorderSheet(confirmTitle: presentation == .letter ? "插入这段语音" : "发送这段语音") { data, durationMs in
                 let voice = PendingVoiceMessage(data: data, durationMs: durationMs)
                 if presentation == .letter {
                     insertLetterBlock(LetterDraftBlock(voice: voice))
@@ -977,7 +977,7 @@ struct ChatView: View {
         .buttonStyle(.plain)
         .contentShape(Rectangle())
         .accessibilityLabel(L10n.format("收到的语音，时长 %@", voice.durationText))
-        .accessibilityHint(L10n.string(voicePlayer.playingID == voice.id ? "轻点停止播放" : "轻点播放"))
+        .accessibilityHint(L10n.string(voicePlayer.playingID == voice.id && !voicePlayer.isPaused ? "轻点暂停播放" : "轻点播放"))
     }
 
     /// 合上即焚：先停语音、起动画，同时落盘占位并通知服务端；
@@ -1138,7 +1138,7 @@ struct ChatView: View {
         .contentShape(Rectangle())
         .disabled(voicePlayer.downloadingID != nil)
         .accessibilityLabel(L10n.format(isMine ? "我发送的语音，时长 %@" : "收到的语音，时长 %@", voice.durationText))
-        .accessibilityHint(L10n.string(voicePlayer.playingID == voice.id ? "轻点停止播放" : "轻点播放"))
+        .accessibilityHint(L10n.string(voicePlayer.playingID == voice.id && !voicePlayer.isPaused ? "轻点暂停播放" : "轻点播放"))
     }
 
     /// 历史页底部只留写信入口，不遮挡往来信件；点钢笔才打开写信页。
@@ -1418,15 +1418,37 @@ struct ChatView: View {
                 .accessibilityLabel("移除这张图片")
             }
         } else if let voice = block.wrappedValue.voice {
+            let draftVoiceID = voice.id.uuidString
+            let isPlayingDraft = voicePlayer.playingID == draftVoiceID && !voicePlayer.isPaused
             HStack(spacing: Theme.S.md) {
+                Button {
+                    voicePlayer.toggle(
+                        voice: ChatVoiceAttachment(id: draftVoiceID, durationMs: voice.durationMs),
+                        data: voice.data
+                    )
+                } label: {
+                    Image(systemName: isPlayingDraft ? "pause.fill" : "play.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.C.accentBtn)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.string(isPlayingDraft ? "暂停这段语音" : "播放这段语音"))
                 Image(systemName: "waveform")
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(Theme.C.accent)
+                if isPlayingDraft {
+                    ProgressView(value: voicePlayer.progress)
+                        .tint(Theme.C.accent)
+                }
                 Text("语音 \(ChatMessage.durationText(milliseconds: voice.durationMs))")
                     .font(Theme.F.caption)
                     .foregroundStyle(Theme.C.text)
                 Spacer(minLength: 0)
                 Button {
+                    if voicePlayer.playingID == draftVoiceID { voicePlayer.stop() }
                     removeLetterBlock(block.wrappedValue.id)
                 } label: {
                     Image(systemName: "xmark")
@@ -1733,12 +1755,12 @@ struct ChatView: View {
         .accessibilityLabel(
             L10n.format(isMine ? "我发送的语音，时长 %@" : "收到的语音，时长 %@", voice.durationText)
         )
-        .accessibilityHint(L10n.string(voicePlayer.playingID == voice.id ? "轻点停止播放" : "轻点播放"))
+        .accessibilityHint(L10n.string(voicePlayer.playingID == voice.id && !voicePlayer.isPaused ? "轻点暂停播放" : "轻点播放"))
     }
 
     private func voiceIcon(for voice: ChatVoiceAttachment) -> String {
         if voicePlayer.failedID == voice.id { return "arrow.clockwise" }
-        return voicePlayer.playingID == voice.id ? "stop.fill" : "play.fill"
+        return voicePlayer.playingID == voice.id && !voicePlayer.isPaused ? "pause.fill" : "play.fill"
     }
 
     private var composer: some View {
