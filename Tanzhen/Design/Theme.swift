@@ -10,7 +10,6 @@ enum Theme {
 
     enum C {
         static let bg              = Color(hex: 0xFFFEFC) // --paper
-        static let tabBacking      = Color(hex: 0xFFFCF5) // 玻璃导航下的暖色衬底
         static let surface         = Color(hex: 0xFFFCF5)
         static let surfaceMuted    = Color(hex: 0xF5F1EB) // .field
         static let text            = Color(hex: 0x332F29)
@@ -513,21 +512,9 @@ extension View {
         }
     }
 
-    @ViewBuilder
+    /// 页面底色统一铺满，包括底部导航栏下方，不再垫异色长条。
     func tabBackdrop() -> some View {
-        if #available(iOS 26, *) {
-            // Extend cream beneath the system tab bar while keeping scroll content above it.
-            safeAreaInset(edge: .bottom, spacing: 0) {
-                Color.clear
-                    .frame(height: Theme.S.sm)
-                    .background(Theme.C.tabBacking, ignoresSafeAreaEdges: .bottom)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .background(Theme.C.bg, ignoresSafeAreaEdges: .all)
-        } else {
-            background(Theme.C.bg, ignoresSafeAreaEdges: .all)
-        }
+        background(Theme.C.bg, ignoresSafeAreaEdges: .all)
     }
 }
 
