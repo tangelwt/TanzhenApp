@@ -211,6 +211,10 @@ struct SlowQuestionBanner: View {
                 .frame(maxWidth: 290, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             if let daily, onAnswer != nil {
+                // 设计稿 .join 靠左下：按钮锚在横幅左下角（左/下各留
+                // 横幅内边距 20），问题行数少时中间留白由 Spacer 吃掉，
+                // 不再紧跟问题文字、下面空一大截。
+                Spacer(minLength: 0)
                 Button {
                     onAnswer?(daily)
                 } label: {
@@ -229,6 +233,9 @@ struct SlowQuestionBanner: View {
                 .accessibilityLabel("查看每日一问往期问题")
             }
         }
+        // 内容区至少 154 高（横幅 194 - 上下内边距各 20），
+        // Spacer 才能把 Answer 推到左下角。
+        .frame(maxWidth: .infinity, minHeight: 154, alignment: .topLeading)
         .padding(Theme.S.xl)
         .frame(maxWidth: .infinity, minHeight: 194, alignment: .topLeading)
         .background {
