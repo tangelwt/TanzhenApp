@@ -301,7 +301,7 @@ private struct WriteLetterPickerSheet: View {
                     } else {
                         ForEach(companions) { profile in
                             NavigationLink {
-                                ChatView(profile: profile, focusComposerOnAppear: true)
+                                ChatView(profile: profile, directComposer: true)
                             } label: {
                                 HStack(spacing: 14) {
                                     ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 48)

@@ -449,7 +449,7 @@ private struct CornerSettingsView: View {
         .shareCopiedToast(isPresented: showShareCopiedToast)
         .sheet(item: $doc) { DocView(kind: $0) }
         .navigationDestination(item: $officialProfile) { profile in
-            ChatView(profile: profile, focusComposerOnAppear: true, initialDraft: L10n.string("新版用着顺手吗？哪里别扭，告诉我："))
+            ChatView(profile: profile, directComposer: true, initialDraft: L10n.string("新版用着顺手吗？哪里别扭，告诉我："))
         }
     }
 

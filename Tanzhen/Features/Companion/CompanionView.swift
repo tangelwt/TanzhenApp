@@ -157,7 +157,7 @@ struct CompanionView: View {
                     profileLink(profile, subtitle: contactSubtitle(profile))
 
                     NavigationLink {
-                        ChatView(profile: profile, focusComposerOnAppear: true)
+                        ChatView(profile: profile, directComposer: true)
                     } label: {
                         Image(systemName: "envelope")
                             .frame(width: 41, height: 41)

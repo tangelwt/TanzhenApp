@@ -16,7 +16,11 @@ struct ChatView: View {
     }
 
     let profile: PublicProfile
-    var focusComposerOnAppear = false
+    /// true = 首屏直达写信页（信封/钢笔选人/给探真提意见），false = 先看历史。
+    /// 这只是首屏呈现差异：写信页是同一个 letterComposerSheet、同一套
+    /// 焦点/工具栏逻辑，提意见仅收件人=慢客厅 + initialDraft 预填，
+    /// 不存在第二套写信实现。
+    var directComposer = false
     /// 当前入口只用邮件式；.bubble 为保留的旧形态，暂不显示。
     private let presentation: Presentation = .letter
 
@@ -40,8 +44,6 @@ struct ChatView: View {
     @State private var showLetterComposer = false
     /// 直达写信页寄出一次后，后续从历史页点钢笔走正常 push。
     @State private var directComposerConsumed = false
-    /// 写信页先安静展示整幅信纸，点信纸开始写才出现按键排。
-    @State private var letterComposerActivated = false
     @State private var letterBlocks: [LetterDraftBlock] = [LetterDraftBlock(text: "")]
     /// 自动草稿：恢复尝试完成前绝不保存，避免初始空信纸覆盖已存草稿。
     @State private var letterDraftRestored = false
@@ -75,24 +77,30 @@ struct ChatView: View {
     @State private var savedPhotoRevision = 0
     @State private var actionError: String?
     @FocusState private var composerFocused: Bool
-    /// 慢信文字段的焦点标记只能用普通 @State，绝不能用 @FocusState：
-    /// 编辑器是 UIViewRepresentable、没有 .focused() 视图与之对应，
-    /// SwiftUI 焦点系统在每次 body 更新（如打出第一个拼音字母触发
-    /// 文本绑定变化）时会判定焦点无处安放，收回 UITextView 的
-    /// first responder，键盘当场降下。焦点完全由 LetterTextEditor
-    /// 手动 become/resignFirstResponder 管理。
-    @State private var letterBlockFocused: UUID?
+    /// 慢信焦点只走显式令牌请求，绝不让 SwiftUI 状态更新决定收键盘：
+    /// 编辑器是 UIViewRepresentable，此前用 @FocusState、后用普通
+    /// @State 布尔式 isFocused 在 updateUIView 里 resign，任何一次
+    /// body 更新（拼音首字母、onAppear 重置、后台刷新）只要状态
+    /// 对不上就把键盘收下去。现改为：requestLetterFocus /
+    /// resignLetterKeyboard 递增令牌，编辑器只在令牌变化时
+    /// become/resign；打字触发的普通更新一律不动 first responder。
+    @State private var letterFocusTargetID: UUID?
+    @State private var letterFocusToken = 0
+    @State private var letterResignToken = 0
+    /// 当前是否正在编辑（键盘弹起），由编辑器 begin/end editing 回报，
+    /// 只用于删媒体后决定是否恢复焦点，不参与收键盘。
+    @State private var isLetterEditing = false
 
-    init(profile: PublicProfile, focusComposerOnAppear: Bool = false, initialDraft: String = "") {
+    init(profile: PublicProfile, directComposer: Bool = false, initialDraft: String = "") {
         self.profile = profile
-        self.focusComposerOnAppear = focusComposerOnAppear
+        self.directComposer = directComposer
         self.initialDraftText = initialDraft
         if !initialDraft.isEmpty {
             _letterBlocks = State(initialValue: [LetterDraftBlock(text: initialDraft)])
         }
         _vm = StateObject(wrappedValue: ChatVM(profile: profile))
         // 信封/钢笔入口直达写信页：首屏就是信纸，不先闪历史页再跳转。
-        _showLetterComposer = State(initialValue: focusComposerOnAppear)
+        _showLetterComposer = State(initialValue: directComposer)
     }
 
     /// 写信页只有一个、一种呈现方式：所有入口（慢信历史钢笔、同频信封、
@@ -105,7 +113,7 @@ struct ChatView: View {
     /// 信封/钢笔直达入口且尚未寄出：写信页返回直接退出到上一级列表；
     /// 从历史页进来则返回历史页。寄出后落到历史页看已寄出的信。
     private var isDirectComposerEntry: Bool {
-        focusComposerOnAppear && !directComposerConsumed
+        directComposer && !directComposerConsumed
     }
 
     var body: some View {
@@ -354,7 +362,7 @@ struct ChatView: View {
         }
         .task {
             // 邮件式入口已在 init 直达写信页；只有气泡形态需要聚焦输入框。
-            guard focusComposerOnAppear, presentation == .bubble else { return }
+            guard directComposer, presentation == .bubble else { return }
             composerFocused = true
         }
     }
@@ -1286,7 +1294,7 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
-                    letterBlockFocused = nil
+                    resignLetterKeyboard()
                     if isDirectComposerEntry {
                         dismiss()
                     } else {
@@ -1303,17 +1311,11 @@ struct ChatView: View {
                 .accessibilityLabel("返回")
             }
         }
-        .onAppear {
-            // 只在未编辑时复位到「只有寄出」的入场状态。onAppear 可能在
-            // 键盘已弹起后才触发（转场/模态返回），无条件重置会把底部
-            // 工具栏（加号/润色/语音/火焰）抹掉，只剩寄出。
-            if letterBlockFocused == nil {
-                letterComposerActivated = false
-            }
-        }
+        // 无 onAppear 重置：工具栏常显、焦点走令牌，入场/返回/转场
+        // 都不改写信状态。所有入口（慢信/提意见）行为完全一致。
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: Theme.S.sm) {
-                if letterToolbarVisible, letterBurnAfterRead {
+                if letterBurnAfterRead {
                     Text(letterAssistantUsed
                          ? "读完合上后化作灰烬，双方都不再保留正文；这封草稿已经过 AI 助手润色，勾选焚毁撤不回那一步。截图和拍照也防不住。"
                          : "读完合上后化作灰烬，双方都不再保留正文，AI 助手不参与。截图和拍照防不住，它不是绝对保密。")
@@ -1326,49 +1328,49 @@ struct ChatView: View {
 
                 // 阅后即焚、加号、润色、语音与寄出同一行，键盘上方只占一行。
                 HStack(spacing: Theme.S.sm) {
-                    if letterToolbarVisible {
-                        mediaMenu
+                    // 工具栏常显：加号/润色/语音/火焰/寄出，
+                    // 不再靠激活标记显隐（标记链路一断就只剩寄出，
+                    // 且直达/历史两个入口表现不一致）。
+                    mediaMenu
 
-                        // 阅后即焚的信禁用 DeepSeek 助手：正文不经过第三方 AI。
-                        Button {
-                            letterBlockFocused = nil
-                            showAssistant = true
-                        } label: {
-                            composerIcon("sparkles")
-                                .opacity(letterBurnAfterRead ? 0.35 : 1)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(vm.isSending || letterBurnAfterRead)
-                        .accessibilityLabel(letterBurnAfterRead
-                            ? "阅后即焚的信不使用 AI 助手"
-                            : "帮我想想（AI 助手）")
-
-                        Button {
-                            voicePlayer.stop()
-                            letterBlockFocused = nil
-                            showVoiceRecorder = true
-                        } label: {
-                            composerIcon("mic")
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(vm.isSending || letterVoiceCount >= 4)
-                        .accessibilityLabel("插入语音")
-
-                        Button {
-                            letterBurnAfterRead.toggle()
-                        } label: {
-                            Image(systemName: letterBurnAfterRead ? "flame.fill" : "flame")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(letterBurnAfterRead ? .white : Theme.C.accent)
-                                .frame(width: 44, height: 44)
-                                .background(letterBurnAfterRead ? Theme.C.accentBtn : Theme.C.surfaceMuted)
-                                .clipShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(vm.isSending)
-                        .accessibilityLabel(letterBurnAfterRead ? "阅后即焚已打开" : "打开阅后即焚")
-
+                    // 阅后即焚的信禁用 DeepSeek 助手：正文不经过第三方 AI。
+                    Button {
+                        resignLetterKeyboard()
+                        showAssistant = true
+                    } label: {
+                        composerIcon("sparkles")
+                            .opacity(letterBurnAfterRead ? 0.35 : 1)
                     }
+                    .buttonStyle(.plain)
+                    .disabled(vm.isSending || letterBurnAfterRead)
+                    .accessibilityLabel(letterBurnAfterRead
+                        ? "阅后即焚的信不使用 AI 助手"
+                        : "帮我想想（AI 助手）")
+
+                    Button {
+                        voicePlayer.stop()
+                        resignLetterKeyboard()
+                        showVoiceRecorder = true
+                    } label: {
+                        composerIcon("mic")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.isSending || letterVoiceCount >= 4)
+                    .accessibilityLabel("插入语音")
+
+                    Button {
+                        letterBurnAfterRead.toggle()
+                    } label: {
+                        Image(systemName: letterBurnAfterRead ? "flame.fill" : "flame")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(letterBurnAfterRead ? .white : Theme.C.accent)
+                            .frame(width: 44, height: 44)
+                            .background(letterBurnAfterRead ? Theme.C.accentBtn : Theme.C.surfaceMuted)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.isSending)
+                    .accessibilityLabel(letterBurnAfterRead ? "阅后即焚已打开" : "打开阅后即焚")
 
                     Button {
                         Task { await sendComposerContent() }
@@ -1397,25 +1399,25 @@ struct ChatView: View {
         }
     }
 
-    /// 底部工具栏（加号/润色/语音/火焰）是否显示：开始写过、或当前
-    /// 正聚焦某个文字段（键盘弹起）都算。不能只认 letterComposerActivated
-    /// 一个标记——点文字段直接弹键盘时它靠 onChange 间接触发，链路一断
-    /// 就只剩寄出按钮。焦点状态本身就是最可靠的「正在写」信号。
-    private var letterToolbarVisible: Bool {
-        letterComposerActivated || letterBlockFocused != nil
+    /// 显式请求聚焦某文字段：递增令牌，编辑器只认令牌变化。
+    /// 重复点空白处也发新令牌，键盘收起后能重新弹起；
+    /// 不再先失焦再聚焦（那一下 resign 会闪收键盘）。
+    private func requestLetterFocus(_ id: UUID) {
+        focusedLetterBlockID = id
+        letterFocusTargetID = id
+        letterFocusToken += 1
     }
 
-    /// 点信纸任意处聚焦：落在最后一个文字段；已聚焦时先失焦再聚焦，
-    /// 保证键盘被收起后点空白处能重新弹出来。
+    /// 显式收键盘（返回/润色/语音/寄出时），其余状态更新永不收。
+    private func resignLetterKeyboard() {
+        isLetterEditing = false
+        letterResignToken += 1
+    }
+
+    /// 点信纸空白处聚焦最后一个文字段；点文字本身由编辑器原生定位。
     private func focusLetterEditor() {
-        letterComposerActivated = true
         guard let target = letterBlocks.last(where: { $0.text != nil })?.id else { return }
-        if letterBlockFocused == target {
-            letterBlockFocused = nil
-            DispatchQueue.main.async { letterBlockFocused = target }
-        } else {
-            letterBlockFocused = target
-        }
+        requestLetterFocus(target)
     }
 
     @ViewBuilder
@@ -1427,14 +1429,15 @@ struct ChatView: View {
                     set: { block.wrappedValue.text = $0 }
                 ),
                 placeholder: L10n.string("慢慢写，不用急着说完…"),
-                isFocused: letterBlockFocused == block.wrappedValue.id,
+                focusToken: letterFocusTargetID == block.wrappedValue.id ? letterFocusToken : nil,
+                resignToken: letterResignToken,
                 onFocus: {
-                    // 直接置激活标记，不靠 onChange 间接触发：点文字段
-                    // 弹键盘时工具栏必须立刻完整出现。
-                    letterComposerActivated = true
                     focusedLetterBlockID = block.wrappedValue.id
-                    if letterBlockFocused != block.wrappedValue.id {
-                        letterBlockFocused = block.wrappedValue.id
+                    isLetterEditing = true
+                },
+                onBlur: {
+                    if focusedLetterBlockID == block.wrappedValue.id {
+                        isLetterEditing = false
                     }
                 }
             )
@@ -1568,14 +1571,12 @@ struct ChatView: View {
             letterBlocks.append(block)
             letterBlocks.append(continuation)
         }
-        focusedLetterBlockID = continuation.id
-        letterComposerActivated = true
-        DispatchQueue.main.async { letterBlockFocused = continuation.id }
+        DispatchQueue.main.async { requestLetterFocus(continuation.id) }
     }
 
     private func removeLetterBlock(_ id: UUID) {
         guard let index = letterBlocks.firstIndex(where: { $0.id == id }) else { return }
-        let wasEditing = letterBlockFocused != nil
+        let wasEditing = isLetterEditing
         letterBlocks.remove(at: index)
         // 合并相邻空文字段：插入媒体时补的续写空段在媒体删掉后会和
         // 前一段空文字相邻，不合并就会留下一排「慢慢写…」占位，
@@ -1600,9 +1601,7 @@ struct ChatView: View {
         let neighborID = neighbor.map { mergedInto[$0.id] ?? $0.id }
         focusedLetterBlockID = neighborID
         if wasEditing, let neighborID {
-            DispatchQueue.main.async { letterBlockFocused = neighborID }
-        } else if letterBlockFocused == id {
-            letterBlockFocused = nil
+            DispatchQueue.main.async { requestLetterFocus(neighborID) }
         }
     }
 
@@ -2272,7 +2271,7 @@ struct ChatView: View {
                 letterBurnAfterRead = false
                 letterAssistantUsed = false
                 focusedLetterBlockID = nil
-                letterBlockFocused = nil
+                resignLetterKeyboard()
                 directComposerConsumed = true
                 showLetterComposer = false
             }
@@ -2915,8 +2914,12 @@ private extension Array {
 private struct LetterTextEditor: UIViewRepresentable {
     @Binding var text: String
     var placeholder: String
-    var isFocused: Bool
+    /// 非 nil 且数值变化 = 一次显式聚焦请求；普通更新不改变它。
+    var focusToken: Int?
+    /// 数值变化 = 一次显式收键盘请求。
+    var resignToken: Int
     var onFocus: () -> Void
+    var onBlur: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -2944,6 +2947,8 @@ private struct LetterTextEditor: UIViewRepresentable {
             label.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor),
         ])
         context.coordinator.placeholderLabel = label
+        context.coordinator.handledResignToken = resignToken
+        context.coordinator.handledFocusToken = focusToken
         return view
     }
 
@@ -2960,14 +2965,25 @@ private struct LetterTextEditor: UIViewRepresentable {
             view.selectedRange = NSRange(location: location, length: 0)
         }
         context.coordinator.placeholderLabel?.text = placeholder
-        context.coordinator.placeholderLabel?.isHidden = !text.isEmpty
-        if isFocused, !view.isFirstResponder {
-            DispatchQueue.main.async {
-                // 执行时再核对一次，避免已主动收键盘后又被异步聚焦弹回。
-                if context.coordinator.parent.isFocused { view.becomeFirstResponder() }
+        // 组字期间不碰占位显隐的绑定判断（text 尚未同步），
+        // 以编辑器实际内容为准，避免占位闪回。
+        context.coordinator.placeholderLabel?.isHidden = !(view.text ?? "").isEmpty
+        // 只认令牌变化：打字/刷新/onAppear 等普通更新绝不
+        // become/resign，拼音组字中键盘不会被状态更新收下去。
+        if context.coordinator.handledResignToken != resignToken {
+            context.coordinator.handledResignToken = resignToken
+            if view.isFirstResponder { view.resignFirstResponder() }
+        }
+        if let focusToken, context.coordinator.handledFocusToken != focusToken {
+            context.coordinator.handledFocusToken = focusToken
+            if !view.isFirstResponder {
+                DispatchQueue.main.async {
+                    // 执行时核对令牌仍是最新请求，避免收键盘后被弹回。
+                    if context.coordinator.parent.focusToken == focusToken {
+                        view.becomeFirstResponder()
+                    }
+                }
             }
-        } else if !isFocused, view.isFirstResponder {
-            view.resignFirstResponder()
         }
     }
 
@@ -2986,6 +3002,8 @@ private struct LetterTextEditor: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: LetterTextEditor
         weak var placeholderLabel: UILabel?
+        var handledFocusToken: Int?
+        var handledResignToken: Int?
 
         init(_ parent: LetterTextEditor) { self.parent = parent }
 
@@ -3010,6 +3028,7 @@ private struct LetterTextEditor: UIViewRepresentable {
             if parent.text != textView.text {
                 parent.text = textView.text
             }
+            parent.onBlur()
         }
     }
 }
