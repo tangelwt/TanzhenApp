@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import Combine
 import CoreTransferable
 import PhotosUI
 import SwiftUI
@@ -266,6 +267,7 @@ private struct PostVideoPlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
     @State private var failed = false
+    @State private var resourceLoader: PostVideoResourceLoader?
 
     var body: some View {
         ZStack {
@@ -295,7 +297,16 @@ private struct PostVideoPlayerScreen: View {
             .accessibilityLabel("关闭")
         }
         .task { await prepare() }
-        .onDisappear { player?.pause() }
+        .onReceive(
+            player?.currentItem?.publisher(for: \.status).eraseToAnyPublisher()
+                ?? Just(AVPlayerItem.Status.unknown).eraseToAnyPublisher()
+        ) { status in
+            if status == .failed {
+                closePlayback()
+                failed = true
+            }
+        }
+        .onDisappear { closePlayback() }
     }
 
     private func prepare() async {
@@ -304,11 +315,14 @@ private struct PostVideoPlayerScreen: View {
             failed = true
             return
         }
-        var options: [String: Any] = [:]
-        if let authorization = media.authorization {
-            options[AVURLAssetHTTPHeaderFieldsKey] = ["Authorization": authorization]
+        guard !Task.isCancelled else { return }
+        let loader = PostVideoResourceLoader(media: media)
+        guard let asset = loader.makeAsset() else {
+            failed = true
+            return
         }
-        let item = AVPlayerItem(asset: AVURLAsset(url: media.url, options: options))
+        resourceLoader = loader
+        let item = AVPlayerItem(asset: asset)
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.actionAtItemEnd = .pause
         player = newPlayer
@@ -316,5 +330,148 @@ private struct PostVideoPlayerScreen: View {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         newPlayer.play()
+    }
+
+    private func closePlayback() {
+        player?.pause()
+        player = nil
+        resourceLoader?.cancel()
+        resourceLoader = nil
+    }
+}
+
+struct PostVideoContentRange: Equatable {
+    let start: Int64
+    let end: Int64
+    let total: Int64
+
+    init?(_ header: String?) {
+        guard let header, header.hasPrefix("bytes ") else { return nil }
+        let bounds = header.dropFirst(6).split(separator: "/")
+        guard bounds.count == 2, let total = Int64(bounds[1]) else { return nil }
+        let offsets = bounds[0].split(separator: "-")
+        guard offsets.count == 2, let start = Int64(offsets[0]), let end = Int64(offsets[1]),
+              start >= 0, start <= end, end < total else { return nil }
+        self.start = start
+        self.end = end
+        self.total = total
+    }
+}
+
+private final class PostVideoResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
+    private static let session = URLSession(configuration: .ephemeral)
+    private let media: AuthorizedMedia
+    // AVFoundation calls the delegate on the main queue configured in makeAsset().
+    private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+
+    init(media: AuthorizedMedia) {
+        self.media = media
+    }
+
+    func makeAsset() -> AVURLAsset? {
+        guard var components = URLComponents(url: media.url, resolvingAgainstBaseURL: false) else { return nil }
+        // The custom scheme hands the requests to the delegate. Only the original HTTPS URL is fetched.
+        components.scheme = "tanzhen-video"
+        guard let url = components.url else { return nil }
+        let asset = AVURLAsset(url: url.appendingPathExtension("mp4"))
+        asset.resourceLoader.setDelegate(self, queue: .main)
+        return asset
+    }
+
+    func resourceLoader(
+        _ resourceLoader: AVAssetResourceLoader,
+        shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
+    ) -> Bool {
+        let id = ObjectIdentifier(loadingRequest)
+        let media = media
+        tasks[id] = Task { @MainActor [weak self] in
+            defer { self?.tasks.removeValue(forKey: id) }
+            do {
+                try await Self.load(loadingRequest, media: media)
+                if !Task.isCancelled && !loadingRequest.isCancelled { loadingRequest.finishLoading() }
+            } catch {
+                if !Task.isCancelled && !loadingRequest.isCancelled { loadingRequest.finishLoading(with: error) }
+            }
+        }
+        return true
+    }
+
+    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, didCancel loadingRequest: AVAssetResourceLoadingRequest) {
+        tasks.removeValue(forKey: ObjectIdentifier(loadingRequest))?.cancel()
+    }
+
+    func cancel() {
+        for task in tasks.values { task.cancel() }
+        tasks.removeAll()
+    }
+
+    private static func load(_ loadingRequest: AVAssetResourceLoadingRequest, media: AuthorizedMedia) async throws {
+        guard media.url.scheme == "https", let authorization = media.authorization else {
+            throw URLError(.userAuthenticationRequired)
+        }
+        let dataRequest = loadingRequest.dataRequest
+        let start = max(dataRequest?.currentOffset ?? 0, dataRequest?.requestedOffset ?? 0)
+        let end: Int64?
+        if let dataRequest {
+            if dataRequest.requestsAllDataToEndOfResource {
+                end = nil
+            } else {
+                let (limit, overflow) = dataRequest.requestedOffset.addingReportingOverflow(Int64(dataRequest.requestedLength))
+                guard !overflow, limit > start else { throw URLError(.badServerResponse) }
+                end = limit - 1
+            }
+        } else {
+            end = 0 // Request one byte to discover the full size for a metadata-only load.
+        }
+
+        var request = URLRequest(url: media.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        request.setValue("bytes=\(start)-\(end.map(String.init) ?? "")", forHTTPHeaderField: "Range")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let (bytes, response) = try await session.bytes(for: request, delegate: RejectRedirects())
+        guard let response = response as? HTTPURLResponse, response.statusCode == 206,
+              let range = PostVideoContentRange(response.value(forHTTPHeaderField: "Content-Range")),
+              range.start == start, range.end == min(end ?? range.total - 1, range.total - 1) else {
+            throw URLError(.badServerResponse)
+        }
+
+        if let information = loadingRequest.contentInformationRequest {
+            information.contentType = response.mimeType.flatMap { UTType(mimeType: $0)?.identifier }
+                ?? UTType.mpeg4Movie.identifier
+            information.contentLength = range.total
+            information.isByteRangeAccessSupported = true
+        }
+
+        let expected = range.end - range.start + 1
+        var received: Int64 = 0
+        var chunk = Data()
+        chunk.reserveCapacity(32 * 1024)
+        for try await byte in bytes {
+            guard received < expected else { throw URLError(.badServerResponse) }
+            received += 1
+            if let dataRequest {
+                chunk.append(byte)
+                if chunk.count == 32 * 1024 {
+                    try Task.checkCancellation()
+                    dataRequest.respond(with: chunk)
+                    chunk.removeAll(keepingCapacity: true)
+                }
+            }
+        }
+        try Task.checkCancellation()
+        guard received == expected else { throw URLError(.networkConnectionLost) }
+        if !chunk.isEmpty { dataRequest?.respond(with: chunk) }
+    }
+
+    private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
+        }
     }
 }

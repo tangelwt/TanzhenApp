@@ -59,6 +59,11 @@ if [[ "$(plist_read TeamIdentifier:0)" != "$expected_team" ||
   exit 1
 fi
 
+if [[ "$(plist_read Entitlements:aps-environment 2>/dev/null || true)" != production ]]; then
+  echo '::error::This TestFlight build requires a distribution profile with production push notifications.'
+  exit 1
+fi
+
 profile_dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 mkdir -p "$profile_dir"
 installed_profile="$profile_dir/$uuid.mobileprovision"

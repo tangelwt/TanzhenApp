@@ -27,12 +27,24 @@ async function request(path, { query = {}, body } = {}) {
     const url = new URL(path, origin);
     if (url.origin !== origin) throw new Error('Unexpected App Store Connect URL.');
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-    const response = await fetch(url, {
-        method: body ? 'POST' : 'GET',
-        headers: { Authorization: `Bearer ${jwt()}`, 'Content-Type': 'application/json' },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(20_000),
-    });
+    const attempts = body ? 1 : 5;
+    let response;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+        try {
+            response = await fetch(url, {
+                method: body ? 'POST' : 'GET',
+                headers: { Authorization: `Bearer ${jwt()}`, 'Content-Type': 'application/json' },
+                body: body ? JSON.stringify(body) : undefined,
+                signal: AbortSignal.timeout(20_000),
+            });
+            if (attempt === attempts || (response.status !== 429 && response.status < 500)) break;
+            await response.body?.cancel();
+        } catch (error) {
+            if (attempt === attempts || !(error instanceof TypeError || error.name === 'TimeoutError')) throw error;
+        }
+        console.log(`Temporary App Store Connect connection issue; retrying (${attempt}/${attempts}).`);
+        await delay(attempt * 5_000);
+    }
     if (response.status === 204) return {};
     const data = await response.json();
     if (!response.ok) {
@@ -69,7 +81,7 @@ if (process.argv.includes('--check-group')) {
     console.log('Verified access to Tanzhen and the configured internal TestFlight group.');
 } else {
     const version = required('BUILD_NUMBER');
-    const deadline = Date.now() + 20 * 60_000;
+    const deadline = Date.now() + 45 * 60_000;
     const readyStates = new Set(['READY_FOR_BETA_TESTING', 'IN_BETA_TESTING']);
     const stoppedStates = new Set(['EXPIRED', 'MISSING_EXPORT_COMPLIANCE', 'PROCESSING_EXCEPTION']);
     let build;

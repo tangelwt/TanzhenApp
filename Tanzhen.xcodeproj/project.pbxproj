@@ -47,6 +47,7 @@
 		B1DE00012E4A5C6D7E8F9003 /* AssistantPolishSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F9004 /* AssistantPolishSheet.swift */; };
 		B1DE00012E4A5C6D7E8F9005 /* VideoAssistantTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F9006 /* VideoAssistantTests.swift */; };
 		B1DE00012E4A5C6D7E8F9007 /* DailyQuestionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F9008 /* DailyQuestionTests.swift */; };
+		B1DE00012E4A5C6D7E8F9009 /* PushManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE00012E4A5C6D7E8F900A /* PushManager.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -103,6 +104,7 @@
 		B1DE00012E4A5C6D7E8F9004 /* AssistantPolishSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantPolishSheet.swift; sourceTree = "<group>"; };
 		B1DE00012E4A5C6D7E8F9006 /* VideoAssistantTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoAssistantTests.swift; sourceTree = "<group>"; };
 		B1DE00012E4A5C6D7E8F9008 /* DailyQuestionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyQuestionTests.swift; sourceTree = "<group>"; };
+		B1DE00012E4A5C6D7E8F900A /* PushManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -133,6 +135,7 @@
 			children = (
 				CC462F2C6DFC3BFD44D22BB1 /* API.swift */,
 				6535F740045343DBAB7DF67A /* Models.swift */,
+				B1DE00012E4A5C6D7E8F900A /* PushManager.swift */,
 			);
 			path = Network;
 			sourceTree = "<group>";
@@ -372,6 +375,7 @@
 			files = (
 				9D5E44E2D24A4FC9A1A0C105 /* L10n.swift in Sources */,
 				E5BAC77B7140F006E5297B08 /* API.swift in Sources */,
+				B1DE00012E4A5C6D7E8F9009 /* PushManager.swift in Sources */,
 				EB234E2930C73A8B9B011587 /* AddCompanionView.swift in Sources */,
 				CCC5458B34ED6E9373AEAB64 /* ChatMediaSupport.swift in Sources */,
 				77378F7D155F05AD90695DAD /* ChatView.swift in Sources */,
@@ -446,6 +450,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				DEVELOPMENT_TEAM = T4674U9VK2;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				CODE_SIGN_ENTITLEMENTS = Tanzhen/Tanzhen.entitlements;
 				INFOPLIST_FILE = Tanzhen/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -549,6 +554,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				DEVELOPMENT_TEAM = T4674U9VK2;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				CODE_SIGN_ENTITLEMENTS = Tanzhen/Tanzhen.entitlements;
 				INFOPLIST_FILE = Tanzhen/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

@@ -27,6 +27,15 @@ final class VideoAssistantTests: XCTestCase {
         XCTAssertEqual(PostVideoLimits.durationText(seconds: 0), "0:00")
     }
 
+    func testVideoContentRangeUsesTotalFileLength() throws {
+        let range = try XCTUnwrap(PostVideoContentRange("bytes 2048-4095/65536"))
+        XCTAssertEqual(range.start, 2048)
+        XCTAssertEqual(range.end, 4095)
+        XCTAssertEqual(range.total, 65536)
+        XCTAssertNil(PostVideoContentRange("bytes 2048-4096/4096"))
+        XCTAssertNil(PostVideoContentRange("bytes */65536"))
+    }
+
     func testPostDecodesWithAndWithoutVideo() throws {
         let withVideo = try decodePost(
             """

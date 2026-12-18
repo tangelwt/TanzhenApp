@@ -59,10 +59,10 @@ jobs:
 
   testflight:
     name: Upload to internal TestFlight
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_testflight }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testflight/zeus-v1-113') && inputs.upload_testflight }}
     needs: test
     runs-on: macos-26-intel
-    timeout-minutes: 35
+    timeout-minutes: 60
     concurrency:
       group: tanzhen-internal-testflight
       cancel-in-progress: false
