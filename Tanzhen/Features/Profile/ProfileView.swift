@@ -178,12 +178,9 @@ struct ProfileView: View {
                 )
             } label: {
                 Image(systemName: "slider.horizontal.2.square")
-                    .font(.system(size: 21, weight: .regular))
-                    .foregroundStyle(Theme.C.text)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            // 与慢信书写笔、同频添加好友同一套橙色圆钮，大小一致。
+            .orangeToolbarButton(circle: true)
             .accessibilityLabel("设置")
         }
         .frame(minHeight: 59)
