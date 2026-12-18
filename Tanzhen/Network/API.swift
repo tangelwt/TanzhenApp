@@ -788,6 +788,10 @@ actor API {
         _ = try await raw("/api/posts/\(postId)/report", method: "POST", body: ["reason": reason])
     }
 
+    func deleteResponse(responseId: Int) async throws {
+        _ = try await raw("/api/responses/\(responseId)", method: "DELETE")
+    }
+
     func report(responseId: Int, reason: String) async throws {
         _ = try await raw("/api/responses/\(responseId)/report", method: "POST", body: ["reason": reason])
     }

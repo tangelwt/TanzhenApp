@@ -46,6 +46,8 @@ struct PostDetailView: View {
     @State private var responding = false
     @State private var understandingResponseID: Int?
     @State private var responsePendingReport: Response?
+    @State private var responsePendingDelete: Response?
+    @State private var showDeletePostConfirm = false
     @State private var toast: String?
     @State private var showReport = false
     @State private var showBlockConfirm = false
@@ -96,13 +98,17 @@ struct PostDetailView: View {
         .navigationTitle(L10n.string(source == .encounter ? "遇见的片刻" : "记录"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let d = detail, source != .records || canShare(d.post) {
+            if let d = detail {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if canShare(d.post) {
                             Button("分享片刻", systemImage: "square.and.arrow.up") { showingShare = true }
                         }
-                        if source != .records {
+                        if d.post.userId == session.me?.id {
+                            Button("删除片刻", systemImage: "trash", role: .destructive) {
+                                showDeletePostConfirm = true
+                            }
+                        } else if source != .records {
                             Button("举报这条内容", systemImage: "flag") { showReport = true }
                             Button("拉黑这个人", systemImage: "hand.raised", role: .destructive) {
                                 showBlockConfirm = true
@@ -143,6 +149,29 @@ struct PostDetailView: View {
             Button("取消", role: .cancel) { responsePendingReport = nil }
         } message: {
             Text("举报是匿名的，对方不会知道是谁举报的。我们会人工查看这条回应。")
+        }
+        .confirmationDialog("删除这条片刻？", isPresented: $showDeletePostConfirm, titleVisibility: .visible) {
+            Button("删除", role: .destructive) { Task { await deletePost() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("文字、图片和收到的回应都会删除，无法恢复。")
+        }
+        .confirmationDialog(
+            "删除这条回应？",
+            isPresented: Binding(
+                get: { responsePendingDelete != nil },
+                set: { if !$0 { responsePendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                guard let response = responsePendingDelete else { return }
+                responsePendingDelete = nil
+                Task { await deleteResponse(response) }
+            }
+            Button("取消", role: .cancel) { responsePendingDelete = nil }
+        } message: {
+            Text("删除后无法恢复。")
         }
         .confirmationDialog("拉黑这个人？", isPresented: $showBlockConfirm, titleVisibility: .visible) {
             Button("拉黑", role: .destructive) { Task { await block() } }
@@ -446,7 +475,11 @@ struct PostDetailView: View {
                 }
                 // 举报菜单挂在名字/时间行，正文长按优先选中复制，两者不打架。
                 .contextMenu {
-                    if r.userId != session.me?.id {
+                    if r.userId == session.me?.id {
+                        Button("删除回应", systemImage: "trash", role: .destructive) {
+                            responsePendingDelete = r
+                        }
+                    } else {
                         Button("举报这条回应", systemImage: "flag", role: .destructive) {
                             responsePendingReport = r
                         }
@@ -684,6 +717,34 @@ struct PostDetailView: View {
         } catch {
             flash(error.localizedDescription)
         }
+    }
+
+    private func deletePost() async {
+        do {
+            try await API.shared.deletePost(id: postId)
+            if let ownerID = session.me?.id {
+                await ContentSnapshotStore.shared.removePost(ownerID: ownerID, postID: postId)
+                await ContentSnapshotStore.shared.removePostDetail(ownerID: ownerID, postID: postId)
+            }
+            dismiss()
+        } catch { flash(error.localizedDescription) }
+    }
+
+    private func deleteResponse(_ response: Response) async {
+        do {
+            try await API.shared.deleteResponse(responseId: response.id)
+            if let detail {
+                let updated = PostDetail(
+                    post: detail.post,
+                    responses: detail.responses.filter { $0.id != response.id }
+                )
+                self.detail = updated
+                if let ownerID = session.me?.id {
+                    try? await ContentSnapshotStore.shared.savePostDetail(updated, ownerID: ownerID)
+                }
+            }
+            flash("已删除回应")
+        } catch { flash(error.localizedDescription) }
     }
 
     private func report() async {

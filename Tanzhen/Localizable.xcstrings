@@ -14523,29 +14523,6 @@
         }
       }
     },
-    "ta 的同频已经满了": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Their Connections list is full"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "相手の同じ波長はもういっぱいです"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "상대의 같은 결이 이미 가득 찼어요"
-          }
-        }
-      }
-    },
     "一条消息可以发送 1 到 4 张图片": {
       "extractionState": "manual",
       "localizations": {
@@ -14680,29 +14657,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "자신을 차단할 수 없어요"
-          }
-        }
-      }
-    },
-    "今天已经发出 3 个同频邀请了，明天再继续认识吧。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You have sent 3 connection invites today. Try meeting more people tomorrow."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "今日はもう3つの同じ波長の招待を送りました。明日、また知り合いましょう。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "오늘은 이미 같은 결 초대를 3개 보냈어요. 내일 다시 알아가 봐요."
           }
         }
       }
@@ -14933,52 +14887,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "공개 범위 설정이 올바르지 않아요"
-          }
-        }
-      }
-    },
-    "同时等回应的同频邀请最多 3 个。慢一点，给彼此一点空间。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can have up to 3 pending connection invites. Slow down and give each other some space."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "返信待ちの同じ波長の招待は最大3つまでです。ゆっくりして、互いに少し空間を持ちましょう。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "답을 기다리는 같은 결 초대는 최대 3개까지예요. 천천히, 서로에게 조금 공간을 줘요."
-          }
-        }
-      }
-    },
-    "同频最多 30 位。陪伴本来就不需要很多。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can have up to 30 Connections. Meaningful company does not need to be numerous."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "同じ波長は最大30人までです。寄り添いは、多くなくても大丈夫です。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "같은 결은 최대 30명까지예요. 곁에 있어 주는 데 많은 사람이 필요하지는 않아요."
           }
         }
       }
@@ -16392,7 +16300,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This reply is no longer available"
+            "value": "This response is already gone"
           }
         },
         "ja": {
@@ -16404,7 +16312,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 응답은 더 이상 없어요"
+            "value": "이 답글은 이미 없습니다"
           }
         }
       }
@@ -21514,29 +21422,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "가입하지 않아도 먼저 둘러볼 수 있어요. 로그인하지 않아도 작성자가 방문자에게 연 순간과 오늘의 질문을 볼 수 있습니다. 답하거나, 순간을 올리거나, 같은 결인 사람을 만나려면 이메일로 계정을 만들어야 합니다. 이메일을 입력하고 6자리 인증 코드를 넣으면 되며, 비밀번호는 필요 없습니다."
-          }
-        }
-      }
-    },
-    "不能群发搭讪，也不鼓励快速加很多人；邀请有每日上限，被拒绝也不会通知你。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You cannot message people in bulk, and quickly adding many people is not encouraged; invitations have a daily limit, and you will not be notified if one is declined."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一斉に声をかけることはできず、短時間に多くの人とつながることも勧めません。招待には1日の上限があり、断られても通知は届きません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "한꺼번에 말을 걸 수는 없고, 빠르게 많은 사람과 연결되는 것도 권하지 않습니다. 초대에는 하루 상한이 있으며, 거절당해도 알림은 오지 않습니다."
           }
         }
       }
@@ -27046,6 +26931,167 @@
           "stringUnit": {
             "state": "translated",
             "value": "순간 같은 커뮤니티 콘텐츠는 삭제하거나 계정을 삭제할 때까지 계정에 남습니다. 미전달 메시지는 최대 180일 동안 암호화해 보관하고, 전달이 확인되면 서버 사본은 즉시 삭제됩니다. 연결 종료, 차단, 계정 삭제로도 관련 중계 내용이 지워집니다. 네트워크 접속 로그는 매일 교체되며 14일 동안 보관합니다. 상대 휴대폰에 이미 전달된 사본은 당신이 원격으로 삭제할 수 없습니다."
+          }
+        }
+      }
+    },
+    "删除回应": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete response"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返信を削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "답글 삭제"
+          }
+        }
+      }
+    },
+    "删除这条回应？": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this response?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この返信を削除しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 답글을 삭제할까요?"
+          }
+        }
+      }
+    },
+    "删除后无法恢复。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This cannot be undone."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除すると元に戻せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제하면 되돌릴 수 없습니다."
+          }
+        }
+      }
+    },
+    "已删除回应": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Response deleted"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返信を削除しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "답글을 삭제했습니다"
+          }
+        }
+      }
+    },
+    "稍后再试吧，给彼此一点空间。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again later — give each other a little space."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "少し時間をおいてから試してください。お互いに少し余白を。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "조금 뒤에 다시 시도해 주세요. 서로에게 여유를 주세요."
+          }
+        }
+      }
+    },
+    "操作有点频繁，稍后再试吧。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That was a bit frequent. Try again later."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作が少し頻繁です。時間をおいて試してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "조작이 조금 잦습니다. 잠시 뒤 다시 시도해 주세요."
+          }
+        }
+      }
+    },
+    "不能群发搭讪。邀请被拒绝或撤回后，7 天内不能再邀请同一个人，给彼此一点空间；被拒绝也不会通知你。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No mass outreach. If an invitation is declined or withdrawn, you cannot invite the same person again for 7 days — a little space for both of you. You are not notified of a decline."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一斉送信のような声かけはできません。招待が断られたり取り下げたりした後、7日間は同じ人を再び招待できません。断られても通知は来ません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단체로 말을 거는 방식은 안 됩니다. 초대가 거절되거나 철회되면 7일 동안 같은 사람을 다시 초대할 수 없습니다. 거절되어도 알림은 오지 않습니다."
           }
         }
       }
