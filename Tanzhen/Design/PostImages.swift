@@ -73,6 +73,7 @@ struct FullScreenPostImage: View {
     @Environment(\.dismiss) private var dismiss
     @State private var zoomScale: CGFloat = 1
     @State private var dragOffset: CGSize = .zero
+    @State private var isDismissing = false
     @State private var showShare = false
     @State private var showDeleteConfirm = false
 
@@ -82,12 +83,16 @@ struct FullScreenPostImage: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(1 - dragProgress * 0.65).ignoresSafeArea()
+            // 苹果相册式：盖子底色透明（presentationBackground），
+            // 下滑时黑底渐隐透出的是原来的页面，不是盖子底色。
+            Color.black.opacity(isDismissing ? 0 : 1 - dragProgress * 0.85).ignoresSafeArea()
             ZoomableImageView(image: image, zoomScale: $zoomScale)
                 .scaleEffect(1 - dragProgress * 0.18)
                 .offset(dragOffset)
+                .opacity(isDismissing ? 0 : 1)
                 .simultaneousGesture(dismissDrag)
         }
+        .presentationBackground(.clear)
         .overlay(alignment: .topLeading) {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
@@ -99,11 +104,11 @@ struct FullScreenPostImage: View {
             }
             .padding(.leading, 16)
             .padding(.top, 8)
-            .opacity(1 - dragProgress)
+            .opacity(isDismissing ? 0 : 1 - dragProgress)
             .accessibilityLabel("返回")
         }
         .overlay(alignment: .bottom) {
-            bottomBar.opacity(1 - dragProgress)
+            bottomBar.opacity(isDismissing ? 0 : 1 - dragProgress)
         }
         .sheet(isPresented: $showShare) {
             ActivityShareSheet(items: [image])
@@ -160,10 +165,25 @@ struct FullScreenPostImage: View {
                 dragOffset = value.translation
             }
             .onEnded { value in
-                guard zoomScale <= 1.01 else { return }
+                guard zoomScale <= 1.01, !isDismissing else { return }
                 let predicted = value.predictedEndTranslation.height
                 if abs(value.translation.height) > 110 || abs(predicted) > 260 {
-                    dismiss()
+                    // 顺手指方向继续滑走淡出，再无动画关闭：
+                    // 不让系统把整个盖子再滑第二次。
+                    let direction: CGFloat = (abs(predicted) > abs(value.translation.height)
+                        ? predicted : value.translation.height) >= 0 ? 1 : -1
+                    withAnimation(.easeOut(duration: 0.24)) {
+                        dragOffset = CGSize(
+                            width: value.translation.width,
+                            height: direction * (abs(value.translation.height) + 260)
+                        )
+                        isDismissing = true
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) { dismiss() }
+                    }
                 } else {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                         dragOffset = .zero
