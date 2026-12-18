@@ -62,7 +62,6 @@ struct CompanionView: View {
                 .tabScrollMargins()
                 .refreshable { await reload() }
             }
-            .padding(.top, Theme.S.sm)
             .tabBackdrop()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
