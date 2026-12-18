@@ -1304,15 +1304,16 @@ struct ChatView: View {
             }
         }
         .onAppear {
-            letterComposerActivated = false
-            letterBlockFocused = nil
-        }
-        .onChange(of: letterBlockFocused) { _, focused in
-            if focused != nil { letterComposerActivated = true }
+            // 只在未编辑时复位到「只有寄出」的入场状态。onAppear 可能在
+            // 键盘已弹起后才触发（转场/模态返回），无条件重置会把底部
+            // 工具栏（加号/润色/语音/火焰）抹掉，只剩寄出。
+            if letterBlockFocused == nil {
+                letterComposerActivated = false
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: Theme.S.sm) {
-                if letterComposerActivated, letterBurnAfterRead {
+                if letterToolbarVisible, letterBurnAfterRead {
                     Text(letterAssistantUsed
                          ? "读完合上后化作灰烬，双方都不再保留正文；这封草稿已经过 AI 助手润色，勾选焚毁撤不回那一步。截图和拍照也防不住。"
                          : "读完合上后化作灰烬，双方都不再保留正文，AI 助手不参与。截图和拍照防不住，它不是绝对保密。")
@@ -1325,7 +1326,7 @@ struct ChatView: View {
 
                 // 阅后即焚、加号、润色、语音与寄出同一行，键盘上方只占一行。
                 HStack(spacing: Theme.S.sm) {
-                    if letterComposerActivated {
+                    if letterToolbarVisible {
                         mediaMenu
 
                         // 阅后即焚的信禁用 DeepSeek 助手：正文不经过第三方 AI。
@@ -1396,6 +1397,14 @@ struct ChatView: View {
         }
     }
 
+    /// 底部工具栏（加号/润色/语音/火焰）是否显示：开始写过、或当前
+    /// 正聚焦某个文字段（键盘弹起）都算。不能只认 letterComposerActivated
+    /// 一个标记——点文字段直接弹键盘时它靠 onChange 间接触发，链路一断
+    /// 就只剩寄出按钮。焦点状态本身就是最可靠的「正在写」信号。
+    private var letterToolbarVisible: Bool {
+        letterComposerActivated || letterBlockFocused != nil
+    }
+
     /// 点信纸任意处聚焦：落在最后一个文字段；已聚焦时先失焦再聚焦，
     /// 保证键盘被收起后点空白处能重新弹出来。
     private func focusLetterEditor() {
@@ -1420,6 +1429,9 @@ struct ChatView: View {
                 placeholder: L10n.string("慢慢写，不用急着说完…"),
                 isFocused: letterBlockFocused == block.wrappedValue.id,
                 onFocus: {
+                    // 直接置激活标记，不靠 onChange 间接触发：点文字段
+                    // 弹键盘时工具栏必须立刻完整出现。
+                    letterComposerActivated = true
                     focusedLetterBlockID = block.wrappedValue.id
                     if letterBlockFocused != block.wrappedValue.id {
                         letterBlockFocused = block.wrappedValue.id
