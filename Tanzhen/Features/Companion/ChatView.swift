@@ -2961,9 +2961,41 @@ private struct ChatBoundaryMessageSheet: View {
     }
 }
 
-private struct ForwardMessageSheet: View {
-    let sourceUserID: Int
-    let message: ChatMessage
+struct ForwardMessageSheet: View {
+    private let sourceUserID: Int
+    private let message: ChatMessage
+    private let savedImageData: Data?
+    private let sourceOwnerID: Int?
+
+    init(sourceUserID: Int, message: ChatMessage) {
+        self.sourceUserID = sourceUserID
+        self.message = message
+        savedImageData = nil
+        sourceOwnerID = nil
+    }
+
+    /// 已收藏的普通慢信图片已有本机副本，不必依赖原会话仍然存在。
+    init(savedImageData: Data, ownerID: Int) {
+        sourceUserID = ownerID
+        sourceOwnerID = ownerID
+        self.savedImageData = savedImageData
+        message = ChatMessage(
+            id: UUID().uuidString,
+            senderId: ownerID,
+            recipientId: ownerID,
+            content: "",
+            createdAt: Date().timeIntervalSince1970 * 1_000,
+            kindRaw: ChatMessageKind.image.rawValue,
+            images: [],
+            voice: nil
+        )
+    }
+
+    private struct DeliveredForward {
+        let recipientID: Int
+        let message: ChatMessage
+        let media: [String: Data]
+    }
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var session: Session
@@ -2972,9 +3004,17 @@ private struct ForwardMessageSheet: View {
     @State private var confirmationTarget: PublicProfile?
     @State private var forwardingToID: Int?
     @State private var error: String?
+    @State private var forwardingOwnerID: Int?
+    @State private var forwardingToken: String?
+    @State private var clientIDs: [Int: String] = [:]
+    @State private var deliveredForward: DeliveredForward?
 
     private var availableCompanions: [PublicProfile] {
-        companions.filter { !session.locallyBlockedUserIDs.contains($0.id) }
+        companions.filter {
+            $0.id != forwardingOwnerID
+                && !session.locallyBlockedUserIDs.contains($0.id)
+                && (deliveredForward == nil || deliveredForward?.recipientID == $0.id)
+        }
     }
 
     var body: some View {
@@ -3031,6 +3071,9 @@ private struct ForwardMessageSheet: View {
             }
         }
         .task { await loadCompanions() }
+        .onChange(of: session.me?.id) { _, ownerID in
+            if ownerID != forwardingOwnerID { dismiss() }
+        }
         .interactiveDismissDisabled(forwardingToID != nil)
         .confirmationDialog(
             "转发这条消息？",
@@ -3058,51 +3101,102 @@ private struct ForwardMessageSheet: View {
 
     private func loadCompanions() async {
         defer { loading = false }
+        guard let ownerID = session.me?.id, let token = TokenStore.token,
+              sourceOwnerID == nil || sourceOwnerID == ownerID else {
+            dismiss()
+            return
+        }
+        forwardingOwnerID = ownerID
+        forwardingToken = token
         do {
-            companions = try await API.shared.companions().companions
+            let loaded = try await API.shared.companions().companions
+            guard isCurrentSession(ownerID: ownerID, token: token) else { return }
+            companions = loaded
         } catch {
+            guard isCurrentSession(ownerID: ownerID, token: token) else { return }
             self.error = error.localizedDescription
         }
     }
 
     private func confirmForward(to profile: PublicProfile) {
         guard !message.isBurnAfterRead, forwardingToID == nil else { return }
-        guard let ownerID = session.me?.id else { return }
+        guard let ownerID = forwardingOwnerID, let token = forwardingToken,
+              isCurrentSession(ownerID: ownerID, token: token) else { return }
         guard !session.locallyBlockedUserIDs.contains(profile.id) else {
             error = L10n.string("这个人不在了")
             return
         }
         forwardingToID = profile.id
         confirmationTarget = nil
-        Task { await forward(to: profile, ownerID: ownerID) }
+        let clientID = clientIDs[profile.id] ?? UUID().uuidString
+        clientIDs[profile.id] = clientID
+        Task { await forward(to: profile, ownerID: ownerID, token: token, clientID: clientID) }
     }
 
-    private func forward(to profile: PublicProfile, ownerID: Int) async {
+    private func isCurrentSession(ownerID: Int, token: String) -> Bool {
+        session.me?.id == ownerID && TokenStore.token == token && !Task.isCancelled
+    }
+
+    private func requireCurrentRecipient(_ profile: PublicProfile, ownerID: Int, token: String) throws {
+        guard isCurrentSession(ownerID: ownerID, token: token) else { throw CancellationError() }
+        guard !session.locallyBlockedUserIDs.contains(profile.id) else {
+            throw APIError.server("这个人不在了")
+        }
+    }
+
+    private func forward(to profile: PublicProfile, ownerID: Int, token: String, clientID: String) async {
         defer { forwardingToID = nil }
         do {
-            guard session.me?.id == ownerID,
-                  !session.locallyBlockedUserIDs.contains(profile.id) else {
-                throw APIError.server("这个人不在了")
+            try requireCurrentRecipient(profile, ownerID: ownerID, token: token)
+            if let deliveredForward, deliveredForward.recipientID == profile.id {
+                // 服务端已经接受，重试只补本机落盘，避免重复发送。
+                try await ChatLocalStore.shared.save(
+                    deliveredForward.message, ownerID: ownerID, peerID: profile.id, media: deliveredForward.media
+                )
+                if isCurrentSession(ownerID: ownerID, token: token) { dismiss() }
+                return
             }
+            try await ChatLocalStore.shared.saveProfile(profile, ownerID: ownerID)
+            try requireCurrentRecipient(profile, ownerID: ownerID, token: token)
             let sent: ChatMessage
             var localMedia: [String: Data] = [:]
             switch message.kind {
             case .text:
+                if let reference = SharedMomentReference(
+                    messageText: message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                ) {
+                    let detail = try await API.shared.post(id: reference.postID)
+                    guard reference.canBeShared(from: detail.post),
+                          !session.locallyBlockedUserIDs.contains(detail.post.userId) else {
+                        throw APIError.server(L10n.string("这条片刻或附件已无法查看"))
+                    }
+                }
+                try requireCurrentRecipient(profile, ownerID: ownerID, token: token)
                 sent = try await API.shared.sendMessage(
                     to: profile.id,
                     content: message.content,
-                    clientID: UUID().uuidString
+                    clientID: clientID
                 )
             case .image:
-                let sourceData = try await message.chatImages.asyncMap { image in
-                    try await ChatLocalStore.shared.mediaData(
-                        ownerID: ownerID,
-                        peerID: sourceUserID,
-                        attachmentID: image.id
-                    )
+                let sourceData: [Data]
+                if let savedImageData {
+                    guard let image = UIImage(data: savedImageData),
+                          let prepared = await ChatImagePreparer.prepare(image) else {
+                        throw APIError.server("这张图片暂时无法使用，请换一张")
+                    }
+                    sourceData = [prepared.data]
+                } else {
+                    sourceData = try await message.chatImages.asyncMap { image in
+                        try await ChatLocalStore.shared.mediaData(
+                            ownerID: ownerID,
+                            peerID: sourceUserID,
+                            attachmentID: image.id
+                        )
+                    }
                 }
                 var uploadIDs: [String] = []
                 for data in sourceData {
+                    try requireCurrentRecipient(profile, ownerID: ownerID, token: token)
                     uploadIDs.append(try await API.shared.uploadMessageMedia(
                         to: profile.id,
                         kind: .image,
@@ -3110,10 +3204,11 @@ private struct ForwardMessageSheet: View {
                         onProgress: { _ in }
                     ))
                 }
+                try requireCurrentRecipient(profile, ownerID: ownerID, token: token)
                 sent = try await API.shared.sendImageMessage(
                     to: profile.id,
                     imageIDs: uploadIDs,
-                    clientID: UUID().uuidString
+                    clientID: clientID
                 )
                 guard sent.chatImages.count == sourceData.count else { throw APIError.decoding }
                 localMedia = Dictionary(uniqueKeysWithValues: zip(sent.chatImages, sourceData).map {
@@ -3126,6 +3221,7 @@ private struct ForwardMessageSheet: View {
                     peerID: sourceUserID,
                     attachmentID: sourceVoice.id
                 )
+                try requireCurrentRecipient(profile, ownerID: ownerID, token: token)
                 let uploadID = try await API.shared.uploadMessageMedia(
                     to: profile.id,
                     kind: .voice,
@@ -3133,10 +3229,11 @@ private struct ForwardMessageSheet: View {
                     durationMs: sourceVoice.durationMs,
                     onProgress: { _ in }
                 )
+                try requireCurrentRecipient(profile, ownerID: ownerID, token: token)
                 sent = try await API.shared.sendVoiceMessage(
                     to: profile.id,
                     voiceID: uploadID,
-                    clientID: UUID().uuidString
+                    clientID: clientID
                 )
                 guard let sentVoice = sent.voice else { throw APIError.decoding }
                 localMedia[sentVoice.id] = data
@@ -3150,6 +3247,7 @@ private struct ForwardMessageSheet: View {
                         let data = try await ChatLocalStore.shared.mediaData(
                             ownerID: ownerID, peerID: sourceUserID, attachmentID: imageID
                         )
+                        try requireCurrentRecipient(profile, ownerID: ownerID, token: token)
                         let uploadID = try await API.shared.uploadMessageMedia(
                             to: profile.id, kind: .image, data: data, onProgress: { _ in }
                         )
@@ -3159,6 +3257,7 @@ private struct ForwardMessageSheet: View {
                         let data = try await ChatLocalStore.shared.mediaData(
                             ownerID: ownerID, peerID: sourceUserID, attachmentID: voiceID
                         )
+                        try requireCurrentRecipient(profile, ownerID: ownerID, token: token)
                         let uploadID = try await API.shared.uploadMessageMedia(
                             to: profile.id, kind: .voice, data: data,
                             durationMs: segment.durationMs, onProgress: { _ in }
@@ -3169,8 +3268,9 @@ private struct ForwardMessageSheet: View {
                         sourceMedia.append(data)
                     }
                 }
+                try requireCurrentRecipient(profile, ownerID: ownerID, token: token)
                 sent = try await API.shared.sendLetterMessage(
-                    to: profile.id, segments: uploadSegments, clientID: UUID().uuidString
+                    to: profile.id, segments: uploadSegments, clientID: clientID
                 )
                 let sentMediaIDs = sent.letterSegments.compactMap { segment -> String? in
                     (segment.isImage || segment.isVoice) ? segment.id : nil
@@ -3180,14 +3280,17 @@ private struct ForwardMessageSheet: View {
                     ($0.0, $0.1)
                 })
             }
+            guard isCurrentSession(ownerID: ownerID, token: token) else { return }
+            deliveredForward = DeliveredForward(recipientID: profile.id, message: sent, media: localMedia)
             try await ChatLocalStore.shared.save(
                 sent,
                 ownerID: ownerID,
                 peerID: profile.id,
                 media: localMedia
             )
-            dismiss()
+            if isCurrentSession(ownerID: ownerID, token: token) { dismiss() }
         } catch {
+            guard isCurrentSession(ownerID: ownerID, token: token) else { return }
             self.error = error.localizedDescription
         }
     }

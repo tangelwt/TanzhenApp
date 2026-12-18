@@ -1036,6 +1036,8 @@ private struct SavedPhotoViewerItem: Identifiable {
     let id = UUID()
     let photo: SavedPhoto
     let image: UIImage
+    let imageData: Data
+    let ownerID: Int
 }
 
 private struct SavedMomentsView: View {
@@ -1056,6 +1058,8 @@ private struct SavedMomentsView: View {
     @State private var entries: [Entry] = []
     @State private var savedPhotos: [SavedPhoto] = []
     @State private var viewingPhoto: SavedPhotoViewerItem?
+    @State private var pendingForwardPhoto: SavedPhotoViewerItem?
+    @State private var forwardingPhoto: SavedPhotoViewerItem?
     @State private var loading = false
     @State private var failed = false
     @State private var activeRequest = UUID()
@@ -1085,7 +1089,7 @@ private struct SavedMomentsView: View {
                                let data = SavedPhotosStore.imageData(photo, ownerID: ownerID),
                                let image = UIImage(data: data) {
                                 Button {
-                                    viewingPhoto = SavedPhotoViewerItem(photo: photo, image: image)
+                                    viewingPhoto = SavedPhotoViewerItem(photo: photo, image: image, imageData: data, ownerID: ownerID)
                                 } label: {
                                     Image(uiImage: image)
                                         .resizable()
@@ -1161,22 +1165,36 @@ private struct SavedMomentsView: View {
         .background(Theme.C.bg.ignoresSafeArea())
         .navigationTitle("收藏的片刻")
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(item: $viewingPhoto) { item in
+        .fullScreenCover(item: $viewingPhoto, onDismiss: {
+            if let pendingForwardPhoto {
+                self.pendingForwardPhoto = nil
+                if session.me?.id == pendingForwardPhoto.ownerID { forwardingPhoto = pendingForwardPhoto }
+            }
+        }) { item in
             FullScreenPostImage(
                 image: item.image,
+                onShare: session.me?.id == item.ownerID ? {
+                    pendingForwardPhoto = item
+                    viewingPhoto = nil
+                } : nil,
                 isFavorite: true,
                 onToggleFavorite: {
-                    guard let ownerID = session.me?.id else { return }
+                    guard session.me?.id == item.ownerID else { return }
+                    let ownerID = item.ownerID
                     SavedPhotosStore.remove(item.photo, ownerID: ownerID)
                     savedPhotos = SavedPhotosStore.photos(ownerID: ownerID)
                     viewingPhoto = nil
                 },
                 onDelete: {
-                    guard let ownerID = session.me?.id else { return }
+                    guard session.me?.id == item.ownerID else { return }
+                    let ownerID = item.ownerID
                     SavedPhotosStore.remove(item.photo, ownerID: ownerID)
                     savedPhotos = SavedPhotosStore.photos(ownerID: ownerID)
                 }
             )
+        }
+        .sheet(item: $forwardingPhoto) { item in
+            ForwardMessageSheet(savedImageData: item.imageData, ownerID: item.ownerID)
         }
         .onAppear {
             if let ownerID = session.me?.id {

@@ -461,6 +461,14 @@ final class TanzhenLinkTests: XCTestCase {
         }
     }
 
+    func testSharedMomentReferenceCanOnlySharePublicOriginalPosts() throws {
+        let reference = try XCTUnwrap(SharedMomentReference(postID: 42))
+        XCTAssertTrue(reference.canBeShared(from: makePost(id: 42, userId: 1, createdAt: 0, visibility: .public)))
+        XCTAssertFalse(reference.canBeShared(from: makePost(id: 42, userId: 1, createdAt: 0, visibility: .companions)))
+        XCTAssertFalse(reference.canBeShared(from: makePost(id: 42, userId: 1, createdAt: 0, visibility: .private)))
+        XCTAssertFalse(reference.canBeShared(from: makePost(id: 43, userId: 1, createdAt: 0, visibility: .public)))
+    }
+
     private func makePost(
         id: Int,
         userId: Int,

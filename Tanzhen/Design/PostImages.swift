@@ -7,7 +7,7 @@ struct PostImagesView: View {
     let images: [PostImage]
     /// 详情页设计稿 .expanded .moment-media 高 219，列表里 193；宽按 350 稿面换算比例。
     var expanded = false
-    var allowsShare = true
+    var allowsShare = false
     @EnvironmentObject private var session: Session
     @AppStorage(SavedMomentsStore.storageKey) private var savedMoments = Data()
     @State private var selectedImage: FullScreenImage?
@@ -143,6 +143,10 @@ struct SharedMomentReference: Equatable, Identifiable {
         case .image(let id): return post.postImages.contains { $0.id == id }
         case .video(let id): return post.video?.id == id
         }
+    }
+
+    func canBeShared(from post: Post) -> Bool {
+        post.visibility == .public && matches(post)
     }
 }
 
@@ -303,7 +307,7 @@ struct MomentShareSheet: View {
             } else {
                 let detail = try await API.shared.post(id: reference.postID)
                 guard isCurrent(ownerID: ownerID, token: token) else { return }
-                guard reference.matches(detail.post), detail.post.visibility != .private,
+                guard reference.canBeShared(from: detail.post),
                       !session.locallyBlockedUserIDs.contains(detail.post.userId) else {
                     throw APIError.server(L10n.string("这条片刻或附件已无法查看"))
                 }

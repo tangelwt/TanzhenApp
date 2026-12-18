@@ -166,12 +166,12 @@ struct MeetView: View {
     @ViewBuilder
     private func timelinePost(_ post: Post) -> some View {
         if vm.isOwn(post) {
-            EncounterPostCard(post: post, allowsAvatarNavigation: false, isOwn: true) {
+            EncounterPostCard(post: post, allowsAvatarNavigation: false, isOwn: true, allowsSharing: segment == 0) {
                 Task { await vm.deleteOwnPost(post) }
             }
         } else {
             VStack(alignment: .leading, spacing: Theme.S.sm) {
-                EncounterPostCard(post: post)
+                EncounterPostCard(post: post, allowsSharing: segment == 0)
 
                 if let reasons = post.matchReasons?.filter({ !$0.isEmpty }), !reasons.isEmpty {
                     Label(
@@ -582,6 +582,7 @@ struct EncounterPostCard: View {
     let post: Post
     var allowsAvatarNavigation = true
     var isOwn = false
+    var allowsSharing = true
     var onDelete: (() -> Void)?
 
     @EnvironmentObject private var session: Session
@@ -604,11 +605,13 @@ struct EncounterPostCard: View {
         post: Post,
         allowsAvatarNavigation: Bool = true,
         isOwn: Bool = false,
+        allowsSharing: Bool = true,
         onDelete: (() -> Void)? = nil
     ) {
         self.post = post
         self.allowsAvatarNavigation = allowsAvatarNavigation
         self.isOwn = isOwn
+        self.allowsSharing = allowsSharing
         self.onDelete = onDelete
         _understood = State(initialValue: post.hasViewerUnderstood)
         _reactionCount = State(initialValue: post.actualReactionCount)
@@ -618,7 +621,7 @@ struct EncounterPostCard: View {
     private var responseCount: Int { max(post.messageCount ?? 0, comments.count) }
     private var previewComments: [Response] { EncounterCommentPreview.items(from: comments) }
     private var canShare: Bool {
-        session.me != nil && post.visibility != .private && !session.locallyBlockedUserIDs.contains(post.userId)
+        allowsSharing && session.me != nil && post.visibility == .public && !session.locallyBlockedUserIDs.contains(post.userId)
     }
 
     var body: some View {
@@ -998,7 +1001,8 @@ struct EncounterPostCard: View {
             postId: post.id,
             authorPublicId: post.authorPublicId,
             source: isOwn ? .records : .encounter,
-            focusReplyOnAppear: focusReply
+            focusReplyOnAppear: focusReply,
+            allowsSharing: allowsSharing
         )
     }
 
@@ -1478,6 +1482,7 @@ private struct DailyQuestionBannerImage: View {
     @AppStorage(SavedMomentsStore.storageKey) private var savedMoments = Data()
     @State private var image: UIImage?
     @State private var fullScreen: FullScreenImage?
+    @State private var shareReference: SharedMomentReference?
 
     var body: some View {
         ZStack {
@@ -1504,9 +1509,7 @@ private struct DailyQuestionBannerImage: View {
             // 每日一问：登录后可分享原图引用、收藏这条问题。
             MomentImageViewer(
                 image: item.image,
-                reference: session.me == nil ? nil : item.mediaID.flatMap {
-                    SharedMomentReference(postID: post.id, attachment: .image($0))
-                },
+                reference: session.me == nil ? nil : shareReference,
                 isFavorite: session.me.map {
                     SavedMomentsStore.ids(for: $0.id, in: savedMoments).contains(post.id)
                 },
@@ -1518,6 +1521,19 @@ private struct DailyQuestionBannerImage: View {
         .accessibilityLabel("每日一问配图")
         .accessibilityAddTraits(.isButton)
         .task(id: post.id) { await load() }
+        .task(id: "\(session.me?.id ?? 0):\(post.id)") { await checkShareVisibility() }
+    }
+
+    private func checkShareVisibility() async {
+        shareReference = nil
+        guard let ownerID = session.me?.id, let token = TokenStore.token,
+              let imageID = post.bannerImageID,
+              let reference = SharedMomentReference(postID: post.id, attachment: .image(imageID)),
+              let detail = try? await API.shared.post(id: post.id),
+              session.me?.id == ownerID, TokenStore.token == token, !Task.isCancelled,
+              reference.canBeShared(from: detail.post),
+              !session.locallyBlockedUserIDs.contains(detail.post.userId) else { return }
+        shareReference = reference
     }
 
     private func load() async {

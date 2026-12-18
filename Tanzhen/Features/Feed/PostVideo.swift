@@ -184,7 +184,7 @@ struct PostVideoView: View {
     let postID: Int
     let video: PostVideo
     var expanded = false
-    var allowsShare = true
+    var allowsShare = false
 
     @EnvironmentObject private var session: Session
     @State private var poster: UIImage?
@@ -289,7 +289,7 @@ struct PostVideoView: View {
 struct PostVideoPlayerScreen: View {
     let postID: Int
     let video: PostVideo
-    var allowsShare = true
+    var allowsShare = false
     @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?

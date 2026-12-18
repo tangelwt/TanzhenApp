@@ -7,6 +7,7 @@ struct PostDetailView: View {
     let focusReplyOnAppear: Bool
     let allowCachedContent: Bool
     let guestReplyIntent: String?
+    let allowsSharing: Bool
 
     enum Source: Equatable {
         /// 从别人资料或兼容页面进入的公开片刻，仍可回应。
@@ -22,7 +23,8 @@ struct PostDetailView: View {
         source: Source = .general,
         focusReplyOnAppear: Bool = false,
         allowCachedContent: Bool = true,
-        guestReplyIntent: String? = nil
+        guestReplyIntent: String? = nil,
+        allowsSharing: Bool = true
     ) {
         self.postId = postId
         self.authorPublicId = authorPublicId
@@ -30,6 +32,7 @@ struct PostDetailView: View {
         self.focusReplyOnAppear = focusReplyOnAppear
         self.allowCachedContent = allowCachedContent
         self.guestReplyIntent = guestReplyIntent
+        self.allowsSharing = allowsSharing
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -158,7 +161,7 @@ struct PostDetailView: View {
     // MARK: - 内容
 
     private func canShare(_ post: Post) -> Bool {
-        session.me != nil && post.visibility != .private && !session.locallyBlockedUserIDs.contains(post.userId)
+        allowsSharing && session.me != nil && post.visibility == .public && !session.locallyBlockedUserIDs.contains(post.userId)
     }
 
     private func content(_ d: PostDetail) -> some View {
