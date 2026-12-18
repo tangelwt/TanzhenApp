@@ -391,7 +391,7 @@ struct SlowPageTitle: View {
     var body: some View {
         HStack(alignment: .top, spacing: 5) {
             Text(L10n.string(title))
-                .font(.system(size: 32, design: .serif, weight: .medium))
+                .font(.system(size: 32, weight: .medium, design: .serif))
                 .foregroundStyle(Theme.C.text)
                 .accessibilityAddTraits(.isHeader)
             TitleSprigShape()
@@ -528,7 +528,13 @@ final class BannerConfigStore: ObservableObject {
 
     @Published private(set) var banners: BannersResponse.Banners?
     @Published private(set) var images: [String: UIImage] = [:]
-    private var lastLoadAt: Date?
+    private var lastSuccessAt: Date?
+    private var lastFailureAt: Date?
+    private var isLoading = false
+    /// 到期/生效边界定时刷新：用户停在页面不动，横幅到 endsAt
+    /// 也要自动恢复兜底图，不能等下次重绘。两页共用一个任务，
+    /// 每次配置变化先取消旧的，不重复、不泄漏。
+    private var boundaryTask: Task<Void, Never>?
 
     private var cacheKey: String { TanzhenEnvironment.localName("remoteBanners.v1") }
     private var imageDirectory: URL {
@@ -546,6 +552,7 @@ final class BannerConfigStore: ObservableObject {
                     images[path] = image
                 }
             }
+            scheduleBoundaryRefresh()
         }
     }
 
@@ -555,12 +562,24 @@ final class BannerConfigStore: ObservableObject {
         return banner
     }
 
-    func load() async {
-        // 每次进页面都可刷新，但 5 分钟内不重复拉，避免频繁请求。
-        if let lastLoadAt, Date().timeIntervalSince(lastLoadAt) < 300 { return }
-        lastLoadAt = Date()
-        guard let fetched = try? await API.shared.banners() else { return }
+    func load(force: Bool = false) async {
+        // 成功后 5 分钟内不重复拉；失败只短节流 30 秒防刷，
+        // 下次进页面就能重试，不被一次失败锁五分钟。
+        if !force {
+            if let lastSuccessAt, Date().timeIntervalSince(lastSuccessAt) < 300 { return }
+            if let lastFailureAt, Date().timeIntervalSince(lastFailureAt) < 30 { return }
+        }
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        guard let fetched = try? await API.shared.banners() else {
+            lastFailureAt = Date()
+            return
+        }
+        lastSuccessAt = Date()
+        lastFailureAt = nil
         banners = fetched
+        scheduleBoundaryRefresh()
         if let data = try? JSONEncoder().encode(fetched) {
             TanzhenEnvironment.defaults.set(data, forKey: cacheKey)
         }
@@ -574,6 +593,28 @@ final class BannerConfigStore: ObservableObject {
                 try? FileManager.default.createDirectory(at: imageDirectory, withIntermediateDirectories: true)
                 try? data.write(to: imageDirectory.appendingPathComponent((path as NSString).lastPathComponent))
             }
+        }
+    }
+
+    /// 在最近的生效/到期边界醒来：先触发重绘让过期横幅立刻
+    /// 回到兜底图，再强制拉一次新配置（可能有下一档节日图）。
+    private func scheduleBoundaryRefresh() {
+        boundaryTask?.cancel()
+        let now = Date()
+        let boundaries = [banners?.companion, banners?.messages]
+            .compactMap { $0 }
+            .flatMap { [$0.startDate, $0.endDate] }
+            .compactMap { $0 }
+            .filter { $0 > now }
+        guard let next = boundaries.min() else { return }
+        let delay = next.timeIntervalSince(now) + 0.5
+        boundaryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            // 同值赋值也会触发 @Published，页面随即按 isActive
+            // 重算，过期横幅当场恢复兜底。
+            banners = banners
+            await load(force: true)
         }
     }
 

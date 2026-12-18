@@ -42,6 +42,9 @@ struct RemoteBanner: Codable, Equatable {
     let startsAt: String?
     let endsAt: String?
 
+    var startDate: Date? { startsAt.flatMap { ISO8601DateFormatter().date(from: $0) } }
+    var endDate: Date? { endsAt.flatMap { ISO8601DateFormatter().date(from: $0) } }
+
     func isActive(now: Date = Date()) -> Bool {
         let formatter = ISO8601DateFormatter()
         if let startsAt, let start = formatter.date(from: startsAt), now < start { return false }

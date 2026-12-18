@@ -91,6 +91,12 @@ struct ChatView: View {
     @State private var letterFocusTargetID: UUID?
     @State private var letterFocusToken = 0
     @State private var letterResignToken = 0
+    /// 寄出前强制落字令牌：组字内容未同步进 letterBlocks 时，
+    /// 先让编辑器结束组字并同步，再读草稿寄出，不丢最后输入。
+    @State private var letterCommitToken = 0
+    /// 是否有尚未落字的组字内容（只在开始/结束组字时变化，
+    /// 不随每个字母变）：让寄出按钮不因未同步误判为空信禁用。
+    @State private var letterHasComposingText = false
     /// 当前是否正在编辑（键盘弹起），由编辑器 begin/end editing 回报，
     /// 只用于删媒体后决定是否恢复焦点，不参与收键盘。
     @State private var isLetterEditing = false
@@ -121,6 +127,50 @@ struct ChatView: View {
     }
 
     var body: some View {
+        chatDialogs
+        .onChange(of: selectedPhotoItems) { _, items in
+            guard !items.isEmpty else { return }
+            Task { await appendPhotoItems(items) }
+        }
+        // 自动草稿：内容一变就防抖存本地，无提示无入口；删光即清。
+        .onChange(of: letterDraftSignature) { _, _ in
+            scheduleLetterDraftSave()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { flushLetterDraftSave() }
+        }
+        .onChange(of: showLetterComposer) { _, visible in
+            // 寄出后在同一页再写下一封：解除寄出时的保存抑制，
+            // 并回到安静入场（只有寄出，点信纸才出工具栏）。
+            if visible {
+                letterDraftSuppressed = false
+                letterToolbarRevealed = false
+            }
+        }
+        .onChange(of: session.me?.id) { _, ownerID in
+            // 账号信息晚到时补一次草稿恢复，恢复前不保存。
+            if let ownerID { restoreLetterDraft(ownerID: ownerID) }
+        }
+        .task {
+            guard let ownerID = session.me?.id else { return }
+            restoreLetterDraft(ownerID: ownerID)
+            await vm.load(ownerID: ownerID)
+        }
+        .task(id: scenePhase) {
+            await refreshWhileActive()
+        }
+        .onDisappear {
+            voicePlayer.stop()
+            flushLetterDraftSave()
+        }
+        .task {
+            // 邮件式入口已在 init 直达写信页；只有气泡形态需要聚焦输入框。
+            guard directComposer, presentation == .bubble else { return }
+            composerFocused = true
+        }
+    }
+
+    private var chatContent: some View {
         Group {
             if composerVisible {
                 letterComposerSheet
@@ -212,6 +262,10 @@ struct ChatView: View {
                 composer
             }
         }
+    }
+
+    private var chatPresentations: some View {
+        chatContent
         .photosPicker(
             isPresented: $showPhotoLibrary,
             selection: $selectedPhotoItems,
@@ -267,6 +321,10 @@ struct ChatView: View {
         .fullScreenCover(item: $readingBurnMessage) { message in
             burnLetterReader(message)
         }
+    }
+
+    private var chatDialogs: some View {
+        chatPresentations
         .confirmationDialog("不再同频？", isPresented: $showEndConfirm, titleVisibility: .visible) {
             Button("不再同频", role: .destructive) { Task { await endCompanion() } }
             Button("取消", role: .cancel) {}
@@ -321,57 +379,21 @@ struct ChatView: View {
         } message: {
             Text(L10n.string(actionError ?? ""))
         }
-        .onChange(of: selectedPhotoItems) { _, items in
-            guard !items.isEmpty else { return }
-            Task { await appendPhotoItems(items) }
+    }
+
+    private func refreshWhileActive() async {
+        guard scenePhase == .active else { return }
+        if let ownerID = session.me?.id {
+            await vm.refresh(ownerID: ownerID)
         }
-        // 自动草稿：内容一变就防抖存本地，无提示无入口；删光即清。
-        .onChange(of: letterDraftSignature) { _, _ in
-            scheduleLetterDraftSave()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { flushLetterDraftSave() }
-        }
-        .onChange(of: showLetterComposer) { _, visible in
-            // 寄出后在同一页再写下一封：解除寄出时的保存抑制，
-            // 并回到安静入场（只有寄出，点信纸才出工具栏）。
-            if visible {
-                letterDraftSuppressed = false
-                letterToolbarRevealed = false
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(for: .seconds(5))
+            } catch {
+                return
             }
-        }
-        .onChange(of: session.me?.id) { _, ownerID in
-            // 账号信息晚到时补一次草稿恢复，恢复前不保存。
-            if let ownerID { restoreLetterDraft(ownerID: ownerID) }
-        }
-        .task {
-            guard let ownerID = session.me?.id else { return }
-            restoreLetterDraft(ownerID: ownerID)
-            await vm.load(ownerID: ownerID)
-        }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            if let ownerID = session.me?.id {
-                await vm.refresh(ownerID: ownerID)
-            }
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .seconds(5))
-                } catch {
-                    return
-                }
-                guard let ownerID = session.me?.id else { continue }
-                await vm.refresh(ownerID: ownerID)
-            }
-        }
-        .onDisappear {
-            voicePlayer.stop()
-            flushLetterDraftSave()
-        }
-        .task {
-            // 邮件式入口已在 init 直达写信页；只有气泡形态需要聚焦输入框。
-            guard directComposer, presentation == .bubble else { return }
-            composerFocused = true
+            guard let ownerID = session.me?.id else { continue }
+            await vm.refresh(ownerID: ownerID)
         }
     }
 
@@ -1447,6 +1469,7 @@ struct ChatView: View {
                 placeholder: L10n.string("慢慢写，不用急着说完…"),
                 focusToken: letterFocusTargetID == block.wrappedValue.id ? letterFocusToken : nil,
                 resignToken: letterResignToken,
+                commitToken: letterCommitToken,
                 onFocus: {
                     letterToolbarRevealed = true
                     focusedLetterBlockID = block.wrappedValue.id
@@ -1461,6 +1484,11 @@ struct ChatView: View {
                 onBlur: {
                     if focusedLetterBlockID == block.wrappedValue.id {
                         isLetterEditing = false
+                    }
+                },
+                onComposingChange: { composing in
+                    if letterHasComposingText != composing {
+                        letterHasComposingText = composing
                     }
                 }
             )
@@ -1553,7 +1581,7 @@ struct ChatView: View {
             $0.image != nil || $0.voice != nil
                 || !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        return hasContent
+        return (hasContent || letterHasComposingText)
             && !preparingImages
             && letterDraftText.count <= ChatVM.maximumLength
             && letterImageCount <= ChatImagePreparer.maximumCount
@@ -1571,28 +1599,37 @@ struct ChatView: View {
     /// 一个空段，删除媒体后空段不回收，「慢慢写…」占位会一段段往下叠，
     /// 录音也回不到删除留下的空白处。
     private func insertLetterBlock(_ block: LetterDraftBlock) {
+        insertLetterBlocks([block])
+    }
+
+    /// 整批插入媒体（一次选多张图）：保持选择顺序，只留一个
+    /// 续写空段。逐张调用单插时光标在非空文字段会每张插同一
+    /// 锚点，导致倒序且图间塞空白段，所以多图必须走这里。
+    private func insertLetterBlocks(_ blocks: [LetterDraftBlock]) {
+        guard !blocks.isEmpty else { return }
         letterToolbarRevealed = true
         let continuation: LetterDraftBlock
         if let focusedLetterBlockID,
            let index = letterBlocks.firstIndex(where: { $0.id == focusedLetterBlockID }) {
             if isEmptyTextBlock(letterBlocks[index]) {
-                letterBlocks.insert(block, at: index)
-                continuation = letterBlocks[index + 1]
+                letterBlocks.insert(contentsOf: blocks, at: index)
+                continuation = letterBlocks[index + blocks.count]
             } else {
-                letterBlocks.insert(block, at: index + 1)
-                if index + 2 < letterBlocks.count, isEmptyTextBlock(letterBlocks[index + 2]) {
-                    continuation = letterBlocks[index + 2]
+                letterBlocks.insert(contentsOf: blocks, at: index + 1)
+                let after = index + 1 + blocks.count
+                if after < letterBlocks.count, isEmptyTextBlock(letterBlocks[after]) {
+                    continuation = letterBlocks[after]
                 } else {
                     continuation = LetterDraftBlock(text: "")
-                    letterBlocks.insert(continuation, at: index + 2)
+                    letterBlocks.insert(continuation, at: after)
                 }
             }
         } else if let last = letterBlocks.last, isEmptyTextBlock(last) {
-            letterBlocks.insert(block, at: letterBlocks.count - 1)
+            letterBlocks.insert(contentsOf: blocks, at: letterBlocks.count - 1)
             continuation = last
         } else {
             continuation = LetterDraftBlock(text: "")
-            letterBlocks.append(block)
+            letterBlocks.append(contentsOf: blocks)
             letterBlocks.append(continuation)
         }
         DispatchQueue.main.async { requestLetterFocus(continuation.id) }
@@ -2107,7 +2144,7 @@ struct ChatView: View {
             if let image = await ChatImagePreparer.prepare(item) { prepared.append(image) }
         }
         if presentation == .letter {
-            for image in prepared { insertLetterBlock(LetterDraftBlock(image: image)) }
+            insertLetterBlocks(prepared.map { LetterDraftBlock(image: $0) })
         } else {
             pendingImages.append(contentsOf: prepared)
         }
@@ -2285,6 +2322,13 @@ struct ChatView: View {
 
     private func sendComposerContent() async {
         if presentation == .letter {
+            // 拼音尚在组字时直接寄出：先强制落字并同步进
+            // letterBlocks，等编辑器完成同步再读草稿，不丢字。
+            // 落字不收键盘，寄出失败用户可继续写；成功后走原有
+            // resignLetterKeyboard，焦点令牌逻辑不变。
+            letterCommitToken += 1
+            try? await Task.sleep(for: .milliseconds(80))
+            guard canSendLetter else { return }
             if await vm.sendLetter(letterBlocks, burnAfterRead: letterBurnAfterRead) {
                 // 寄出成功清草稿（含阅后即焚草稿的本地副本）。
                 letterDraftSuppressed = true
@@ -2353,6 +2397,7 @@ struct ChatView: View {
             let key = "chat-\(ownerID)-\(profile.id)-\(attachmentID)"
             FullScreenChatImageView(
                 image: item.image,
+                allowsShare: true,
                 isFavorite: {
                     _ = savedPhotoRevision
                     return SavedPhotosStore.isSaved(key: key, ownerID: ownerID)
@@ -2944,8 +2989,11 @@ private struct LetterTextEditor: UIViewRepresentable {
     var focusToken: Int?
     /// 数值变化 = 一次显式收键盘请求。
     var resignToken: Int
+    /// 数值变化 = 一次寄出前强制落字请求。
+    var commitToken: Int
     var onFocus: () -> Void
     var onBlur: () -> Void
+    var onComposingChange: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -2975,6 +3023,7 @@ private struct LetterTextEditor: UIViewRepresentable {
         context.coordinator.placeholderLabel = label
         context.coordinator.handledResignToken = resignToken
         context.coordinator.handledFocusToken = focusToken
+        context.coordinator.handledCommitToken = commitToken
         if let focusToken {
             // 聚焦请求可能在编辑器创建前就发出了（插入图片/语音后
             // 新建的续写段）：创建时排队执行，不能把令牌当已处理
@@ -3002,6 +3051,18 @@ private struct LetterTextEditor: UIViewRepresentable {
         // 组字期间不碰占位显隐的绑定判断（text 尚未同步），
         // 以编辑器实际内容为准，避免占位闪回。
         context.coordinator.placeholderLabel?.isHidden = !(view.text ?? "").isEmpty
+        if context.coordinator.handledCommitToken != commitToken {
+            context.coordinator.handledCommitToken = commitToken
+            // 寄出前落字：结束组字并把编辑器最终文本同步进绑定。
+            if view.markedTextRange != nil { view.unmarkText() }
+            let finalText = view.text ?? ""
+            // updateUIView 中不直接写状态，异步同步；寄出方
+            // 发令牌后会等一小段时间再读 letterBlocks。
+            DispatchQueue.main.async { [self] in
+                if text != finalText { text = finalText }
+                onComposingChange(false)
+            }
+        }
         // 只认令牌变化：打字/刷新/onAppear 等普通更新绝不
         // become/resign，拼音组字中键盘不会被状态更新收下去。
         if context.coordinator.handledResignToken != resignToken {
@@ -3033,6 +3094,7 @@ private struct LetterTextEditor: UIViewRepresentable {
         weak var placeholderLabel: UILabel?
         var handledFocusToken: Int?
         var handledResignToken: Int?
+        var handledCommitToken: Int?
 
         init(_ parent: LetterTextEditor) { self.parent = parent }
 
@@ -3061,6 +3123,11 @@ private struct LetterTextEditor: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             placeholderLabel?.isHidden = !(textView.text ?? "").isEmpty
+            // 只回报组字开始/结束（父级有变化才写状态），
+            // 不随每个字母触发重渲染。
+            let composing = textView.markedTextRange != nil
+                && !(textView.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            parent.onComposingChange(composing)
             // 拼音组字期间不同步绑定：每敲一个字母就改 @State 会触发
             // SwiftUI 整页重渲染与草稿自动保存，组字被打断、键盘降下。
             // 落字（markedText 清空）时本方法会再被调用，那时一次同步。
@@ -3076,6 +3143,7 @@ private struct LetterTextEditor: UIViewRepresentable {
             if parent.text != textView.text {
                 parent.text = textView.text
             }
+            parent.onComposingChange(false)
             parent.onBlur()
         }
     }

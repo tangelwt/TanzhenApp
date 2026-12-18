@@ -65,6 +65,9 @@ struct FullScreenImage: Identifiable {
 /// 阅后即焚图片调用方不传分享/收藏/删除，保持原禁令。
 struct FullScreenPostImage: View {
     let image: UIImage
+    /// 阅后即焚图片必须传 false：分享按钮是导出通道，
+    /// 与焚毁承诺冲突；广场/普通慢信/收藏照片保持 true。
+    var allowsShare: Bool = true
     var isFavorite: Bool? = nil
     var onToggleFavorite: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
@@ -108,7 +111,9 @@ struct FullScreenPostImage: View {
             .accessibilityLabel("返回")
         }
         .overlay(alignment: .bottom) {
-            bottomBar.opacity(isDismissing ? 0 : 1 - dragProgress)
+            if allowsShare || isFavorite != nil || onDelete != nil {
+                bottomBar.opacity(isDismissing ? 0 : 1 - dragProgress)
+            }
         }
         .sheet(isPresented: $showShare) {
             ActivityShareSheet(items: [image])
@@ -127,7 +132,9 @@ struct FullScreenPostImage: View {
 
     private var bottomBar: some View {
         HStack(spacing: 0) {
-            barButton("square.and.arrow.up", label: "分享") { showShare = true }
+            if allowsShare {
+                barButton("square.and.arrow.up", label: "分享") { showShare = true }
+            }
             if let isFavorite, let onToggleFavorite {
                 barButton(isFavorite ? "star.fill" : "star", label: isFavorite ? "取消收藏" : "收藏") {
                     onToggleFavorite()

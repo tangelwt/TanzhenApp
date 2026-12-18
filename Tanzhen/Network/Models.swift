@@ -612,7 +612,7 @@ enum EncounterCommentPreview {
     }
 }
 
-struct Boundary: Codable, Equatable, Identifiable {
+struct Boundary: Codable, Hashable, Identifiable {
     var k: String          // 例如 "希望聊天时间"
     var v: String          // 例如 "晚上"
     var id: String { k }
@@ -850,7 +850,7 @@ struct Me: Codable, Equatable {
 
 /// 别人扫码或搜索探真ID 之后看到的档案。
 /// 刻意只有统计，没有任何正文——ID 会被分享出去，带上内容就等于把日记本给别人。
-struct PublicProfile: Codable, Equatable, Identifiable {
+struct PublicProfile: Codable, Hashable, Identifiable {
     let id: Int
     let publicId: String
     let bio: String
