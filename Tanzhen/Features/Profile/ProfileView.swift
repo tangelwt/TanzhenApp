@@ -177,10 +177,15 @@ struct ProfileView: View {
                     moodWeatherDays: $moodWeatherDays
                 )
             } label: {
+                // 样子不变（无底色方框图标），只放大图标与慢信/同频
+                // 右上角圆钮的视觉大小协调；点按区仍是 44。
                 Image(systemName: "slider.horizontal.2.square")
+                    .font(.system(size: 28, weight: .regular))
+                    .foregroundStyle(Theme.C.text)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            // 与慢信书写笔、同频添加好友同一套橙色圆钮，大小一致。
-            .orangeToolbarButton(circle: true)
+            .buttonStyle(.plain)
             .accessibilityLabel("设置")
         }
         .frame(minHeight: 59)
