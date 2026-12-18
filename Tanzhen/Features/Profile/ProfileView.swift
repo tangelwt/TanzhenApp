@@ -428,9 +428,7 @@ private struct CornerSettingsView: View {
                 }
                 pushCard
                     .padding(.bottom, Theme.S.md)
-                mutedCard
                 docsCard
-                    .padding(.top, Theme.S.md)
                 shareFeedbackCard
                     .padding(.top, Theme.S.md)
                 dangerCard
@@ -448,7 +446,8 @@ private struct CornerSettingsView: View {
         }
     }
 
-    /// 温和推送开关：只提醒慢信与同频邀请，无红点、不带正文。
+    /// 温和提醒与遇见静音名单同一栏：推送开关 + 静音名单二级入口。
+    /// 名单不在设置页直接铺开，静音再多人也只占一行，点进去看。
     private var pushCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Theme.S.md) {
@@ -469,52 +468,36 @@ private struct CornerSettingsView: View {
                 .tint(Theme.C.accent)
             }
             .padding(Theme.S.lg)
-        }
-        .card(padding: 0)
-    }
 
-    /// 遇见静音名单：静音的人片刻不在遇见出现，可在这里取消。
-    private var mutedCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("遇见中静音的人")
-                .font(Theme.F.name)
-                .foregroundStyle(Theme.C.text)
-                .padding(.horizontal, Theme.S.lg)
-                .padding(.top, Theme.S.lg)
-                .padding(.bottom, Theme.S.sm)
-            let authors = session.me.map { MutedAuthorsStore.authors(for: $0.id, in: mutedAuthors) } ?? []
-            if authors.isEmpty {
-                Text("还没有静音任何人。在遇见的片刻右上角点 … 可以静音。")
-                    .font(Theme.F.caption)
-                    .foregroundStyle(Theme.C.textMuted)
-                    .padding(.horizontal, Theme.S.lg)
-                    .padding(.bottom, Theme.S.lg)
-            } else {
-                ForEach(authors) { author in
-                    HStack(spacing: Theme.S.md) {
-                        Text(author.name)
-                            .font(Theme.F.body)
-                            .foregroundStyle(Theme.C.text)
-                        Spacer(minLength: 0)
-                        Button("取消静音") {
-                            guard let ownerID = session.me?.id else { return }
-                            mutedAuthors = MutedAuthorsStore.unmuting(author.id, for: ownerID, in: mutedAuthors)
-                        }
-                        .font(Theme.F.caption)
-                        .foregroundStyle(Theme.C.accent)
-                        .buttonStyle(.plain)
+            settingsDivider
+
+            let mutedCount = session.me.map {
+                MutedAuthorsStore.authors(for: $0.id, in: mutedAuthors).count
+            } ?? 0
+            NavigationLink {
+                MutedAuthorsView()
+            } label: {
+                HStack(spacing: Theme.S.md) {
+                    Text("遇见中静音的人")
+                        .font(Theme.F.body)
+                        .foregroundStyle(Theme.C.text)
+                    Spacer(minLength: 0)
+                    if mutedCount > 0 {
+                        Text("\(mutedCount)")
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.textMuted)
                     }
-                    .padding(.horizontal, Theme.S.lg)
-                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                    if author.id != authors.last?.id {
-                        settingsDivider
-                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.C.textMuted)
+                        .accessibilityHidden(true)
                 }
-                .padding(.bottom, Theme.S.sm)
+                .padding(.horizontal, Theme.S.lg)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
-        // 空名单时也撑满宽度，与设置页其他框对齐（此前只包住文字）。
-        .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 0)
     }
 
@@ -666,6 +649,63 @@ private struct CornerSettingsView: View {
             try? await Task.sleep(for: .seconds(4))
             if error == message { error = nil }
         }
+    }
+}
+
+/// 遇见静音名单二级页：静音的人片刻不在遇见出现，可在这里取消。
+/// 名单只存本机、对方不会知道；静音多人也只在这页往下排，
+/// 不撑长设置页。
+private struct MutedAuthorsView: View {
+    @EnvironmentObject private var session: Session
+    @AppStorage(MutedAuthorsStore.storageKey) private var mutedAuthors = Data()
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                let authors = session.me.map {
+                    MutedAuthorsStore.authors(for: $0.id, in: mutedAuthors)
+                } ?? []
+                if authors.isEmpty {
+                    Text("还没有静音任何人。在遇见的片刻右上角点 … 可以静音。")
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.textMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Theme.S.lg)
+                } else {
+                    ForEach(authors) { author in
+                        HStack(spacing: Theme.S.md) {
+                            Text(author.name)
+                                .font(Theme.F.body)
+                                .foregroundStyle(Theme.C.text)
+                            Spacer(minLength: 0)
+                            Button("取消静音") {
+                                guard let ownerID = session.me?.id else { return }
+                                mutedAuthors = MutedAuthorsStore.unmuting(
+                                    author.id, for: ownerID, in: mutedAuthors
+                                )
+                            }
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.accent)
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, Theme.S.lg)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        if author.id != authors.last?.id {
+                            Divider()
+                                .overlay(Theme.C.borderSoft)
+                                .padding(.horizontal, Theme.S.lg)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card(padding: 0)
+            .padding(.horizontal, Theme.S.screenH)
+            .padding(.top, Theme.S.sm)
+        }
+        .tabBackdrop()
+        .navigationTitle("遇见中静音的人")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
