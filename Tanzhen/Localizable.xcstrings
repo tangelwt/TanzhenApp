@@ -22207,25 +22207,25 @@
         }
       }
     },
-    "在设置里注销账号：永久删除服务器上的账号、片刻和回应，并清除当前手机中的聊天记录；已送达对方手机的聊天副本无法由你远程删除。": {
+    "在设置里注销账号：先注销这台设备的推送登记，再永久删除服务器上的账号、片刻和回应，并清除当前手机中的聊天记录；已送达对方手机的聊天副本无法由你远程删除。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delete your account in Settings: this permanently deletes your account, moments, and responses on the server, and clears the chat history on this phone. Copies of chats already delivered to the other person's phone cannot be deleted remotely by you."
+            "value": "Delete your account in Settings: this first unregisters this device for push reminders, then permanently deletes your account, moments, and responses on the server, and clears the chat history on this phone. Copies of chats already delivered to the other person's phone cannot be deleted remotely by you."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "設定でアカウントを削除する：サーバー上のアカウント、ひととき、返信を完全に削除し、このスマートフォンのチャット履歴を消去します。相手のスマートフォンに届いたチャットのコピーは、遠隔では削除できません。"
+            "value": "設定でアカウントを削除する：まずこの端末のプッシュ通知の登録を解除し、その後サーバー上のアカウント、ひととき、返信を完全に削除して、このスマートフォンのチャット履歴を消去します。相手のスマートフォンに届いたチャットのコピーは、遠隔では削除できません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "설정에서 계정 삭제하기: 서버의 계정, 순간, 응답을 영구히 삭제하고 이 휴대전화의 대화 기록을 지웁니다. 상대의 휴대전화에 이미 도착한 대화 사본은 원격으로 삭제할 수 없습니다."
+            "value": "설정에서 계정 삭제하기: 먼저 이 기기의 푸시 알림 등록을 해제하고, 그다음 서버의 계정, 순간, 응답을 영구히 삭제하며 이 휴대전화의 대화 기록을 지웁니다. 상대의 휴대전화에 이미 도착한 대화 사본은 원격으로 삭제할 수 없습니다."
           }
         }
       }
@@ -26773,25 +26773,25 @@
         }
       }
     },
-    "推送标识——只有你打开温和提醒时，才登记这台设备的推送标识，用于把「收到一条信息／一个邀请」的提醒送到手机；提醒不带正文。关掉后即注销登记。": {
+    "推送标识——只有你打开温和提醒时，才登记这台设备的推送标识，用于把「收到一条信息／一个邀请」的提醒送到手机；提醒不带正文。关掉温和提醒、退出登录或注销账号时，会注销这台设备的登记；当时没注销成功的话，会在这台手机下次联网或登录时补注销。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Push identifier — only registered for this device when you turn on gentle reminders, so a “you have a message / an invitation” reminder can reach your phone. Reminders carry no content. Turning reminders off unregisters it."
+            "value": "Push identifier — only registered for this device when you turn on gentle reminders, so a “you have a message / an invitation” reminder can reach your phone. Reminders carry no content. When you turn reminders off, sign out, or delete your account, this device's registration is removed; if that removal does not go through at the time, it is retried the next time this phone is online or you sign in."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "プッシュ識別子——やさしいお知らせをオンにしたときだけこの端末の識別子を登録し、「メッセージ／招待が届きました」というお知らせを届けます。お知らせに本文は含まれません。オフにすると登録は解除されます。"
+            "value": "プッシュ識別子——やさしいお知らせをオンにしたときだけこの端末の識別子を登録し、「メッセージ／招待が届きました」というお知らせを届けます。お知らせに本文は含まれません。お知らせをオフにしたとき、ログアウトしたとき、アカウントを削除したときに、この端末の登録を解除します。そのときに解除できなかった場合は、このスマートフォンが次にオンラインになったとき、または次にログインしたときに解除し直します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "푸시 식별자 — 부드러운 알림을 켰을 때만 이 기기의 식별자를 등록해 '메시지/초대가 왔어요' 알림을 휴대폰으로 보냅니다. 알림에는 본문이 없습니다. 끄면 등록이 해제됩니다."
+            "value": "푸시 식별자 — 부드러운 알림을 켰을 때만 이 기기의 식별자를 등록해 '메시지/초대가 왔어요' 알림을 휴대폰으로 보냅니다. 알림에는 본문이 없습니다. 알림을 끄거나, 로그아웃하거나, 계정을 삭제하면 이 기기의 등록을 해제합니다. 그때 해제에 실패하면 이 휴대전화가 다음에 온라인이 되거나 다음에 로그인할 때 다시 해제합니다."
           }
         }
       }

@@ -218,8 +218,9 @@ struct MainTabView: View {
     }
 
     /// 点系统通知后的去向：邀请进同频邀请分段，信息进信息页/对应会话。
+    /// 消费时校验当前账号与通知目标一致，不一致丢弃（换账号串路由）。
     private func consumePushRoute() {
-        guard let route = pushRouter.consume() else { return }
+        guard let route = pushRouter.consume(currentOwnerID: session.me?.id) else { return }
         switch route {
         case .invitations:
             selectedTab = .companions

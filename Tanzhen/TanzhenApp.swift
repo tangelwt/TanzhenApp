@@ -78,11 +78,21 @@ struct TanzhenApp: App {
 
 @MainActor
 final class Session: ObservableObject {
+    /// 当前会话（App 内只有一个）：拉黑接口成功后经这里统一
+    /// 记录名单，三条拉黑路径口径一致，不靠每个页面自觉。
+    static weak var current: Session?
+
     @Published var me: Me? {
         didSet { MeCache.save(me) }
     }
     @Published var isSignedIn: Bool = TokenStore.token != nil
+    /// 本机隐藏口径 = 持久化拉黑名单（按账号，杀 App 不丢）
+    /// ∪ 本次会话临时隐藏（解除同频后先藏起来，重启恢复可见，
+    /// 不能把解除同频误记成拉黑）。
     @Published private(set) var locallyBlockedUserIDs: Set<Int> = []
+    private var persistedBlockedUserIDs: Set<Int> = []
+    private var sessionHiddenUserIDs: Set<Int> = []
+    private var blockedOwnerID: Int?
     @Published private(set) var isRestoringProfile = false
     @Published private(set) var profileRestoreError: String?
 
@@ -98,6 +108,10 @@ final class Session: ObservableObject {
         me = cachedMe
         isRestoringProfile = hasToken && cachedMe == nil
         restoreTodayMood()
+        Self.current = self
+        if let cachedMe {
+            loadPersistedBlockedUsers(ownerID: cachedMe.id)
+        }
     }
 
     func refresh() async {
@@ -108,6 +122,8 @@ final class Session: ObservableObject {
             me = nil
             isRestoringProfile = false
             profileRestoreError = nil
+            clearBlockedUsersInMemory()
+            PushRouter.shared.clear()
             return
         }
         if me == nil { isRestoringProfile = true }
@@ -116,6 +132,7 @@ final class Session: ObservableObject {
             let current = try await API.shared.me()
             guard isCurrentAuth(generation, expectedToken: expectedToken) else { return }
             me = current
+            loadPersistedBlockedUsers(ownerID: current.id)
             isSignedIn = true
             isRestoringProfile = false
             profileRestoreError = nil
@@ -142,21 +159,94 @@ final class Session: ObservableObject {
     func signOut() async {
         // 先让所有旧请求失效，避免退出期间的返回值重新写回会话。
         authGeneration += 1
+        // 待处理通知路由是旧账号的，退出即清，不等下个账号串过去。
+        PushRouter.shared.clear()
         // token 还在时注销这台设备的推送登记，并清图标角标。
         await PushManager.shared.handleSignOut()
         await API.shared.signOut()
+        PushRouter.shared.clear()
         isSignedIn = false
         me = nil
         isRestoringProfile = false
         profileRestoreError = nil
         todayMood = nil
-        locallyBlockedUserIDs = []
+        // 拉黑名单持久化保留（按账号），只清内存；下次同一账号
+        // 登录重新加载，换账号加载的是新账号自己的名单。
+        clearBlockedUsersInMemory()
         TanzhenEnvironment.defaults.removeObject(forKey: moodKey)
     }
 
+    /// 旧入口（片刻详情/认识卡拉黑后、聊天页解除同频后调用）：
+    /// 只做本次会话临时隐藏。真正的拉黑记录由拉黑接口成功后
+    /// 统一走 recordBlockedUser 持久化；解除同频不是拉黑，
+    /// 不能因为共用这个入口就被持久化成拉黑。
     func markUserBlocked(_ userID: Int) {
-        guard userID > 0 else { return }
-        locallyBlockedUserIDs.insert(userID)
+        guard userID > 0, me != nil else { return }
+        sessionHiddenUserIDs.insert(userID)
+        publishBlockedUsers()
+    }
+
+    /// 拉黑接口成功后的统一收尾（三条路径都经 API.block 到这里）：
+    /// 持久化名单（按账号）+ 清会话/草稿/快照 + 红点口径同步。
+    /// 片刻详情/认识卡路径还会自己清带 publicID 的快照文件，
+    /// 这里清的是不依赖 publicID 的部分，重复清无害。
+    func recordBlockedUser(_ userID: Int, expectedToken: String?) {
+        guard userID > 0,
+              let ownerID = me?.id, ownerID != userID,
+              let expectedToken, TokenStore.token == expectedToken else { return }
+        if blockedOwnerID != ownerID {
+            loadPersistedBlockedUsers(ownerID: ownerID)
+        }
+        persistedBlockedUserIDs.insert(userID)
+        let data = TanzhenEnvironment.defaults.data(forKey: BlockedUsersStore.storageKey) ?? Data()
+        TanzhenEnvironment.defaults.set(
+            BlockedUsersStore.blocking(userID, for: ownerID, in: data),
+            forKey: BlockedUsersStore.storageKey
+        )
+        publishBlockedUsers()
+        AppBadgeCenter.shared.applyBlockedIDs(locallyBlockedUserIDs, ownerID: ownerID)
+        Task {
+            LetterDraftStore.clear(ownerID: ownerID, peerID: userID)
+            await ChatLocalStore.shared.removeConversation(ownerID: ownerID, peerID: userID)
+            await ContentSnapshotStore.shared.removeUser(
+                ownerID: ownerID,
+                userID: userID,
+                publicID: ""
+            )
+            await AppBadgeCenter.shared.refreshUnread()
+        }
+    }
+
+    /// 注销账号时清掉该账号持久化的拉黑名单。
+    func forgetBlockedUsers(ownerID: Int) {
+        let data = TanzhenEnvironment.defaults.data(forKey: BlockedUsersStore.storageKey) ?? Data()
+        TanzhenEnvironment.defaults.set(
+            BlockedUsersStore.removingAccount(ownerID, in: data),
+            forKey: BlockedUsersStore.storageKey
+        )
+        if blockedOwnerID == ownerID {
+            clearBlockedUsersInMemory()
+        }
+    }
+
+    private func loadPersistedBlockedUsers(ownerID: Int) {
+        guard blockedOwnerID != ownerID else { return }
+        blockedOwnerID = ownerID
+        sessionHiddenUserIDs = []
+        let data = TanzhenEnvironment.defaults.data(forKey: BlockedUsersStore.storageKey) ?? Data()
+        persistedBlockedUserIDs = BlockedUsersStore.ids(for: ownerID, in: data)
+        publishBlockedUsers()
+    }
+
+    private func clearBlockedUsersInMemory() {
+        blockedOwnerID = nil
+        persistedBlockedUserIDs = []
+        sessionHiddenUserIDs = []
+        locallyBlockedUserIDs = []
+    }
+
+    private func publishBlockedUsers() {
+        locallyBlockedUserIDs = persistedBlockedUserIDs.union(sessionHiddenUserIDs)
     }
 
     /// 每次确认登录状态后先收取内存中转消息。只有完整写入本机后，收件回执才会让服务器清除它。

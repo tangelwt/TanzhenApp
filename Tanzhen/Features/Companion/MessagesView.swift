@@ -116,12 +116,19 @@ struct MessagesView: View {
     private func consumePendingChatRoute() async {
         guard let peerID = pendingChatPeerID else { return }
         pendingChatPeerID = nil
+        // 路由绑账号：同步期间换了账号就丢弃，不能在新账号下
+        // 打开旧通知指向的会话；被拉黑的人也不直达。
+        guard let ownerID = session.me?.id,
+              let expectedToken = TokenStore.token,
+              !session.locallyBlockedUserIDs.contains(peerID) else { return }
         await reload()
+        guard session.me?.id == ownerID, TokenStore.token == expectedToken else { return }
         if let conversation = vm.conversations.first(where: { $0.profile.id == peerID }) {
             routedProfile = conversation.profile
             return
         }
         if let list = try? await API.shared.companions(),
+           session.me?.id == ownerID, TokenStore.token == expectedToken,
            let profile = list.companions.first(where: { $0.id == peerID }) {
             routedProfile = profile
         }
@@ -398,16 +405,24 @@ private struct WriteMessagePickerSheet: View {
     }
 
     private func load() async {
+        // 与同频/信息列表同一绑定：换账号后旧请求结果丢弃。
+        guard let ownerID = session.me?.id,
+              let expectedToken = TokenStore.token else {
+            loading = false
+            return
+        }
         loading = true
         error = nil
         do {
             let list = try await API.shared.companions()
+            guard session.me?.id == ownerID, TokenStore.token == expectedToken else { return }
             companions = list.companions.filter {
                 !session.locallyBlockedUserIDs.contains($0.id)
             }
         } catch is CancellationError {
             return
         } catch {
+            guard session.me?.id == ownerID, TokenStore.token == expectedToken else { return }
             self.error = error.localizedDescription
         }
         loading = false

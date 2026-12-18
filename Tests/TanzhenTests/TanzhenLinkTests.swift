@@ -405,6 +405,91 @@ final class TanzhenLinkTests: XCTestCase {
         XCTAssertNil(PushRouter.route(type: nil, fromUserID: nil))
     }
 
+    func testBadgeRefreshGateRejectsStaleRefreshAfterLocalClear() {
+        var gate = BadgeRefreshGate()
+        // 刷新出发时捕获代次；期间接受邀请清掉红点（本地推进代次），
+        // 旧刷新回来不得写回。
+        let captured = gate.localMutationGeneration
+        XCTAssertTrue(gate.mayWrite(capturedMutationGeneration: captured))
+        gate.noteLocalMutation()
+        XCTAssertFalse(gate.mayWrite(capturedMutationGeneration: captured))
+        // 补跑一轮捕获新代次后可以写。
+        XCTAssertTrue(gate.mayWrite(capturedMutationGeneration: gate.localMutationGeneration))
+    }
+
+    func testPendingPushRouteBoundToAccountAndToken() {
+        // 推送带收件人：当前账号不一致丢弃，一致才跳。
+        let targeted = PendingPushRoute(
+            route: .conversation(peerID: 9), targetOwnerID: 7, expectedToken: "token-a"
+        )
+        XCTAssertTrue(targeted.matches(currentOwnerID: 7, currentToken: "token-a"))
+        XCTAssertFalse(targeted.matches(currentOwnerID: 8, currentToken: "token-a"))
+        XCTAssertFalse(targeted.matches(currentOwnerID: 7, currentToken: "token-b"))
+        XCTAssertFalse(targeted.matches(currentOwnerID: nil, currentToken: "token-a"))
+        XCTAssertFalse(targeted.matches(currentOwnerID: 7, currentToken: nil))
+        // 推送没带收件人：绑点通知时的登录凭证，换账号换凭证即丢弃。
+        let tokenBound = PendingPushRoute(
+            route: .invitations, targetOwnerID: nil, expectedToken: "token-a"
+        )
+        XCTAssertTrue(tokenBound.matches(currentOwnerID: 7, currentToken: "token-a"))
+        XCTAssertFalse(tokenBound.matches(currentOwnerID: 8, currentToken: "token-b"))
+        // 两样都无从核对：不跳。
+        let unbound = PendingPushRoute(route: .messages, targetOwnerID: nil, expectedToken: nil)
+        XCTAssertFalse(unbound.matches(currentOwnerID: 7, currentToken: "token-a"))
+    }
+
+    func testPushUnregisterRetryDecision() {
+        // 无待补发记录：什么都不做。
+        XCTAssertEqual(PushUnregisterRetryDecision.action(
+            pendingToken: nil, pendingOwnerID: 7, currentOwnerID: 7,
+            hasAuthToken: true, isEnabled: false, currentDeviceToken: "dev"
+        ), .none)
+        // 已退出登录、无凭证：等下次登录再补。
+        XCTAssertEqual(PushUnregisterRetryDecision.action(
+            pendingToken: "dev", pendingOwnerID: 7, currentOwnerID: nil,
+            hasAuthToken: false, isEnabled: true, currentDeviceToken: "dev"
+        ), .wait)
+        // 同一账号重新开启推送：重新登记是最新意图，旧待注销作废。
+        XCTAssertEqual(PushUnregisterRetryDecision.action(
+            pendingToken: "dev", pendingOwnerID: 7, currentOwnerID: 7,
+            hasAuthToken: true, isEnabled: true, currentDeviceToken: "dev"
+        ), .clear)
+        // 同一账号但推送仍关着：补发注销。
+        XCTAssertEqual(PushUnregisterRetryDecision.action(
+            pendingToken: "dev", pendingOwnerID: 7, currentOwnerID: 7,
+            hasAuthToken: true, isEnabled: false, currentDeviceToken: "dev"
+        ), .send)
+        // 换了账号登录：仍补发，把设备从旧账号登记里摘掉。
+        XCTAssertEqual(PushUnregisterRetryDecision.action(
+            pendingToken: "dev", pendingOwnerID: 7, currentOwnerID: 8,
+            hasAuthToken: true, isEnabled: true, currentDeviceToken: "dev"
+        ), .send)
+        // 设备 token 已换新：旧 token 的待注销仍要补发。
+        XCTAssertEqual(PushUnregisterRetryDecision.action(
+            pendingToken: "dev-old", pendingOwnerID: 7, currentOwnerID: 7,
+            hasAuthToken: true, isEnabled: true, currentDeviceToken: "dev-new"
+        ), .send)
+    }
+
+    func testBlockedUsersPersistPerAccount() {
+        var data = BlockedUsersStore.blocking(21, for: 10, in: Data())
+        data = BlockedUsersStore.blocking(22, for: 10, in: data)
+        data = BlockedUsersStore.blocking(21, for: 10, in: data)
+        XCTAssertEqual(BlockedUsersStore.ids(for: 10, in: data), [21, 22])
+        // 按账号隔离：B 的名单不受 A 影响。
+        XCTAssertTrue(BlockedUsersStore.ids(for: 11, in: data).isEmpty)
+        data = BlockedUsersStore.blocking(21, for: 11, in: data)
+        XCTAssertEqual(BlockedUsersStore.ids(for: 11, in: data), [21])
+        // 不能拉黑自己/无效 id。
+        data = BlockedUsersStore.blocking(10, for: 10, in: data)
+        data = BlockedUsersStore.blocking(0, for: 10, in: data)
+        XCTAssertEqual(BlockedUsersStore.ids(for: 10, in: data), [21, 22])
+        // 注销账号清掉该账号名单，不影响别人。
+        data = BlockedUsersStore.removingAccount(10, in: data)
+        XCTAssertTrue(BlockedUsersStore.ids(for: 10, in: data).isEmpty)
+        XCTAssertEqual(BlockedUsersStore.ids(for: 11, in: data), [21])
+    }
+
     func testGentleStatusStateDecodesSavedValueAndClearedValue() throws {
         let saved = try JSONDecoder().decode(
             GentleStatusState.self,

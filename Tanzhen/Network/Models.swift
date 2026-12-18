@@ -607,6 +607,38 @@ enum MutedAuthorsStore {
     }
 }
 
+/// 拉黑名单（本地持久化，按账号隔离）：拉黑成功后记在这里，
+/// 杀 App 重开、退出再登录同一账号，被拉黑者的会话行/未读/
+/// 邀请/片刻都不复活；换账号互不影响。服务器拉黑关系为准，
+/// 这份名单只管本机隐藏口径，不参与写操作权限判断。
+enum BlockedUsersStore {
+    static let storageKey = "tanzhen.blockedUsersByOwner"
+
+    static func ids(for ownerID: Int, in data: Data) -> Set<Int> {
+        guard ownerID > 0 else { return [] }
+        let lists = try? JSONDecoder().decode([String: [Int]].self, from: data)
+        return Set((lists?[String(ownerID)] ?? []).filter { $0 > 0 })
+    }
+
+    static func blocking(_ userID: Int, for ownerID: Int, in data: Data) -> Data {
+        guard userID > 0, ownerID > 0, userID != ownerID else { return data }
+        var lists = (try? JSONDecoder().decode([String: [Int]].self, from: data)) ?? [:]
+        let key = String(ownerID)
+        var ids = lists[key] ?? []
+        if !ids.contains(userID) { ids.append(userID) }
+        lists[key] = ids
+        return (try? JSONEncoder().encode(lists)) ?? data
+    }
+
+    /// 注销账号时清掉该账号的名单，不留孤儿记录。
+    static func removingAccount(_ ownerID: Int, in data: Data) -> Data {
+        guard ownerID > 0 else { return data }
+        var lists = (try? JSONDecoder().decode([String: [Int]].self, from: data)) ?? [:]
+        lists[String(ownerID)] = nil
+        return (try? JSONEncoder().encode(lists)) ?? data
+    }
+}
+
 struct Response: Identifiable, Codable, Equatable {
     let id: Int
     let postId: Int

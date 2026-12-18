@@ -365,7 +365,10 @@ final class CompanionVM: ObservableObject {
     private var loadGeneration = 0
 
     func load(ownerID: Int) async {
-        guard ownerID > 0 else { return }
+        // 与信息页同一绑定方式：加载绑登录凭证，A 的在途请求
+        // 换 B 登录后结果丢弃，不写界面、也不写 A 的本机快照
+        // （请求可能实际带着 B 的凭证返回 B 的数据）。
+        guard ownerID > 0, let expectedToken = TokenStore.token else { return }
         loadGeneration += 1
         let generation = loadGeneration
         if activeOwnerID != ownerID {
@@ -382,14 +385,14 @@ final class CompanionVM: ObservableObject {
 
         if !didLoadSnapshot {
             let cached = await ContentSnapshotStore.shared.companions(ownerID: ownerID)
-            guard isCurrent(generation, ownerID: ownerID) else { return }
+            guard isCurrent(generation, ownerID: ownerID, expectedToken: expectedToken) else { return }
             if let cached {
                 companions = cached.companions
                 incoming = cached.incoming
                 outgoing = cached.outgoing
             } else {
                 let localProfiles = (try? await ChatLocalStore.shared.profiles(ownerID: ownerID)) ?? []
-                guard isCurrent(generation, ownerID: ownerID) else { return }
+                guard isCurrent(generation, ownerID: ownerID, expectedToken: expectedToken) else { return }
                 companions = localProfiles
             }
             hasSnapshot = true
@@ -398,7 +401,7 @@ final class CompanionVM: ObservableObject {
 
         do {
             let list = try await API.shared.companions()
-            guard isCurrent(generation, ownerID: ownerID) else { return }
+            guard isCurrent(generation, ownerID: ownerID, expectedToken: expectedToken) else { return }
             companions = list.companions
             incoming = list.incoming
             outgoing = list.outgoing
@@ -407,13 +410,16 @@ final class CompanionVM: ObservableObject {
         } catch is CancellationError {
             return
         } catch {
-            guard isCurrent(generation, ownerID: ownerID) else { return }
+            guard isCurrent(generation, ownerID: ownerID, expectedToken: expectedToken) else { return }
             self.error = hasSnapshot ? nil : error.localizedDescription
         }
     }
 
-    private func isCurrent(_ generation: Int, ownerID: Int) -> Bool {
-        generation == loadGeneration && activeOwnerID == ownerID && !Task.isCancelled
+    private func isCurrent(_ generation: Int, ownerID: Int, expectedToken: String) -> Bool {
+        generation == loadGeneration
+            && activeOwnerID == ownerID
+            && TokenStore.token == expectedToken
+            && !Task.isCancelled
     }
 
     func accept(_ request: IncomingCompanionRequest) async {
@@ -426,7 +432,13 @@ final class CompanionVM: ObservableObject {
 
     private func updateInvitation(_ userId: Int, acceptedProfile: PublicProfile?) async {
         guard let ownerID = activeOwnerID,
+              let expectedToken = TokenStore.token,
               pendingUserIDs.insert(userId).inserted else { return }
+        // 接受/拒绝/撤回同样绑凭证：换账号后旧操作的结果
+        // 不得写进新账号界面或旧账号快照。
+        func isStillCurrent() -> Bool {
+            self.activeOwnerID == ownerID && TokenStore.token == expectedToken
+        }
         defer {
             if activeOwnerID == ownerID { pendingUserIDs.remove(userId) }
         }
@@ -440,7 +452,7 @@ final class CompanionVM: ObservableObject {
             } else {
                 try await API.shared.cancelCompanionInvitation(userId: userId)
             }
-            guard activeOwnerID == ownerID else { return }
+            guard isStillCurrent() else { return }
             loadGeneration += 1
             incoming.removeAll { $0.id == userId }
             outgoing.removeAll { $0.id == userId }
@@ -451,15 +463,15 @@ final class CompanionVM: ObservableObject {
             if let publicID {
                 await ContentSnapshotStore.shared.removeUserLookup(ownerID: ownerID, publicID: publicID)
             }
-            guard activeOwnerID == ownerID else { return }
+            guard isStillCurrent() else { return }
             await load(ownerID: ownerID)
         } catch APIError.notFound(let message) {
-            guard activeOwnerID == ownerID else { return }
+            guard isStillCurrent() else { return }
             await load(ownerID: ownerID)
-            guard activeOwnerID == ownerID else { return }
+            guard isStillCurrent() else { return }
             self.error = message
         } catch {
-            guard activeOwnerID == ownerID else { return }
+            guard isStillCurrent() else { return }
             self.error = error.localizedDescription
         }
     }

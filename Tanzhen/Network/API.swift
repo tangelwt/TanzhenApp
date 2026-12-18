@@ -1142,7 +1142,15 @@ actor API {
     // MARK: - 拉黑
 
     func block(userId: Int) async throws {
+        let expectedToken = TokenStore.token
         _ = try await raw("/api/users/\(userId)/block", method: "POST")
+        // 三条拉黑路径（聊天页/片刻详情/认识卡）统一口径：
+        // 接口成功即持久化本机拉黑名单并清会话/草稿/快照/红点，
+        // 不靠每个页面自觉——聊天页路径此前漏记名单，
+        // 详情/认识卡路径此前不清会话行，重启后都会复活。
+        await MainActor.run {
+            Session.current?.recordBlockedUser(userId, expectedToken: expectedToken)
+        }
     }
 
     func unblock(userId: Int) async throws {

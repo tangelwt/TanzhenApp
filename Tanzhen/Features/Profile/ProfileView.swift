@@ -629,8 +629,13 @@ private struct CornerSettingsView: View {
 
     private func deleteAccount() async {
         error = nil
+        let ownerID = session.me?.id
         do {
-            let ownerID = session.me?.id
+            // 顺序不能反：先注销这台设备的推送登记（凭证还在、
+            // 账号还在时才注销得掉，失败会持久化待补发），
+            // 再删账号、清凭证。此前先删账号再注销，凭证已失效，
+            // 注销必然失败且被吞，登记一直留在服务器上。
+            await PushManager.shared.handleSignOut()
             try await API.shared.deleteAccount()
             if let ownerID {
                 let now = Date()
@@ -639,9 +644,18 @@ private struct CornerSettingsView: View {
                 await ChatLocalStore.shared.removeAccount(ownerID: ownerID)
                 await ContentSnapshotStore.shared.removeAccount(ownerID: ownerID)
                 await API.shared.removeLocalAvatarData(userID: ownerID)
+                session.forgetBlockedUsers(ownerID: ownerID)
             }
             await session.signOut()
         } catch {
+            // 删账号失败：人还在，恢复推送登记与角标，不留半注销状态。
+            if let ownerID, session.me?.id == ownerID {
+                PushManager.shared.registerIfEnabled(ownerID: ownerID)
+                await AppBadgeCenter.shared.activate(
+                    ownerID: ownerID,
+                    blockedIDs: session.locallyBlockedUserIDs
+                )
+            }
             showError(error.localizedDescription)
         }
     }
