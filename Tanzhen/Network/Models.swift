@@ -144,6 +144,44 @@ struct Post: Identifiable, Codable, Equatable {
         let value = authorNickname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return value.isEmpty ? Pseudonym.of(userId) : value
     }
+
+    /// 本地即时同步一条已删除的回应：预览评论移除、回应计数减一。
+    /// 被删回应可能不在最多 3 条的预览里，计数仍要减；计数不减到负数。
+    /// 只应由删除成功广播调用一次，重复调用会重复减计数，调用方靠
+    /// 广播只发一次保证（见 TanzhenDeletionBroadcast）。
+    func removingResponse(id responseID: Int) -> Post {
+        Post(
+            id: id,
+            userId: userId,
+            authorPublicId: authorPublicId,
+            authorNickname: authorNickname,
+            authorAvatarId: authorAvatarId,
+            mood: mood,
+            content: content,
+            createdAt: createdAt,
+            visibilityRaw: visibilityRaw,
+            reactionCount: reactionCount,
+            viewerUnderstood: viewerUnderstood,
+            messageCount: messageCount.map { max(0, $0 - 1) },
+            matchReasons: matchReasons,
+            images: images,
+            video: video,
+            comments: comments?.filter { $0.id != responseID },
+            guestVisible: guestVisible
+        )
+    }
+}
+
+extension Array where Element == Post {
+    /// 删除片刻广播的统一处理：所有列表都走这里，避免各写一份过滤。
+    func removingPost(id postID: Int) -> [Post] {
+        filter { $0.id != postID }
+    }
+
+    /// 删除回应广播的统一处理：只动目标片刻，其余原样保留顺序。
+    func removingResponse(postID: Int, responseID: Int) -> [Post] {
+        map { $0.id == postID ? $0.removingResponse(id: responseID) : $0 }
+    }
 }
 
 struct PostImage: Identifiable, Codable, Hashable {
@@ -1344,6 +1382,23 @@ struct ChatMessage: Codable, Identifiable, Equatable {
 
     var isPendingDelivery: Bool { deliveryState != nil }
 
+    /// 长按菜单与图片查看器共用的同一禁令：阅后即焚不可转发，
+    /// 发送中附件 id 还会变（本地 id 换服务端 id），不可转发。
+    var canForward: Bool { !isBurnAfterRead && deliveryState != .sending }
+
+    /// 发送中不可删：投递任务还在用本地媒体文件与附件 id，
+    /// 删掉会让投递写回一条已删消息或误删文件。发送失败后可删。
+    var canDeleteLocally: Bool { deliveryState != .sending }
+
+    /// 图片查看器（转发/收藏/删单图）是否可用：与长按菜单同一禁令，
+    /// 且这张图必须仍在这条消息里（投递完成换 id 后旧查看器失效，
+    /// 关掉重开才有动作，避免拿旧本地 id 转发/删除）。
+    func imageViewerActionsAllowed(attachmentID: String) -> Bool {
+        guard canForward, canDeleteLocally else { return false }
+        return chatImages.contains { $0.id == attachmentID }
+            || letterSegments.contains { $0.isImage && $0.id == attachmentID }
+    }
+
     func updatingDelivery(
         _ deliveryState: ChatDeliveryState?,
         uploadIDs: [String]? = nil
@@ -1497,8 +1552,112 @@ enum RelativeTime {
 }
 
 
+extension Array where Element == Conversation {
+    /// 删消息/删单图/焚毁后会话预览即时更新：只换目标会话的
+    /// 最后一条并按时间重排；最后一条没了的会话仍保留在数组里，
+    /// 由列表的 startedConversations 过滤隐藏，与全量加载口径一致。
+    func updatingLastMessage(_ lastMessage: ChatMessage?, forPeerID peerID: Int) -> [Conversation] {
+        map { conversation in
+            conversation.profile.id == peerID
+                ? Conversation(profile: conversation.profile, lastMessage: lastMessage)
+                : conversation
+        }
+        .sorted { ($0.lastMessage?.createdAt ?? 0) > ($1.lastMessage?.createdAt ?? 0) }
+    }
+}
+
+/// 一次聊天投递绑定的发送账号：入队那一刻的账号 id 与登录令牌成对定死。
+/// API 每次请求都现读 TokenStore，上传慢时中途换账号，后续请求会带
+/// 新账号令牌——所以投递每一步网络动作前都要核对令牌没变。
+/// 令牌变了就取消投递、消息在原账号下标记发送失败（切回原账号可重试），
+/// 绝不留着旧令牌按原账号继续发：退出登录后复活旧会话比失败更糟。
+struct ChatDeliveryBinding: Equatable {
+    let ownerID: Int
+    let token: String
+
+    static func make(ownerID: Int?, token: String?) -> ChatDeliveryBinding? {
+        guard let ownerID, ownerID > 0, let token, !token.isEmpty else { return nil }
+        return ChatDeliveryBinding(ownerID: ownerID, token: token)
+    }
+
+    /// 这条待投递消息是否属于绑定账号（重试也只能重试自己的）。
+    func owns(_ message: ChatMessage) -> Bool {
+        message.senderId == ownerID
+    }
+
+    func isStillCurrent(currentToken: String?) -> Bool {
+        currentToken == token
+    }
+}
+
+/// 聊天页标已读的可见门：页面真正出现在眼前才标。
+/// 切页签、被其他页面盖住、App 不在前台时，后台同步到的新消息
+/// 必须保留未读红点，回到可见才清。
+enum ChatReadVisibility {
+    static func shouldMarkRead(appeared: Bool, sceneActive: Bool, covered: Bool) -> Bool {
+        appeared && sceneActive && !covered
+    }
+}
+
 extension Notification.Name {
-    /// 片刻删除成功广播（userInfo["postId"]）：详情页删除后，
-    /// 广场/记录列表收到即移除，不等下次刷新。
+    /// 片刻删除成功广播（userInfo["postId"]）：任一删除路径成功后统一发，
+    /// 广场/好友空间/记录/个人空间列表收到即移除，不等下次刷新。
     static let tanzhenPostDeleted = Notification.Name("tanzhen.post.deleted")
+    /// 回应删除成功广播（userInfo["postId"] / ["responseId"]）：
+    /// 广场卡片预览与回应计数即时更新。
+    static let tanzhenResponseDeleted = Notification.Name("tanzhen.response.deleted")
+    /// 聊天消息本地删除/删单图/焚毁占位广播
+    /// （userInfo["ownerId"] / ["peerId"] / ["messageId"]）：
+    /// 会话列表收到即重读该会话最后一条，预览即时一致。
+    static let tanzhenChatMessageDeleted = Notification.Name("tanzhen.chat.message.deleted")
+}
+
+/// 所有删除路径统一走这里广播，避免某条路径只删自己列表、
+/// 其他列表还留着已删内容。每个删除成功只发一次。
+enum TanzhenDeletionBroadcast {
+    static func postDeleted(postID: Int, center: NotificationCenter = .default) {
+        guard postID > 0 else { return }
+        center.post(name: .tanzhenPostDeleted, object: nil, userInfo: ["postId": postID])
+    }
+
+    static func responseDeleted(postID: Int, responseID: Int, center: NotificationCenter = .default) {
+        guard postID > 0, responseID > 0 else { return }
+        center.post(
+            name: .tanzhenResponseDeleted,
+            object: nil,
+            userInfo: ["postId": postID, "responseId": responseID]
+        )
+    }
+
+    static func chatMessageDeleted(
+        ownerID: Int,
+        peerID: Int,
+        messageID: String,
+        center: NotificationCenter = .default
+    ) {
+        guard ownerID > 0, peerID > 0 else { return }
+        center.post(
+            name: .tanzhenChatMessageDeleted,
+            object: nil,
+            userInfo: ["ownerId": ownerID, "peerId": peerID, "messageId": messageID]
+        )
+    }
+
+    static func postID(from userInfo: [AnyHashable: Any]?) -> Int? {
+        userInfo?["postId"] as? Int
+    }
+
+    static func responseDeletion(from userInfo: [AnyHashable: Any]?) -> (postID: Int, responseID: Int)? {
+        guard let postID = userInfo?["postId"] as? Int,
+              let responseID = userInfo?["responseId"] as? Int else { return nil }
+        return (postID, responseID)
+    }
+
+    static func chatMessageDeletion(
+        from userInfo: [AnyHashable: Any]?
+    ) -> (ownerID: Int, peerID: Int, messageID: String)? {
+        guard let ownerID = userInfo?["ownerId"] as? Int,
+              let peerID = userInfo?["peerId"] as? Int else { return nil }
+        return (ownerID, peerID, userInfo?["messageId"] as? String ?? "")
+    }
 }

@@ -395,6 +395,152 @@ final class ChatMediaTests: XCTestCase {
         }
     }
 
+    // MARK: - 投递账号守卫 / 查看器禁令 / 已读可见门 / 删除同步
+
+    func testDeliveryBindingRejectsTokenChangeAndOtherOwnersMessage() {
+        let binding = ChatDeliveryBinding.make(ownerID: 10, token: "token-a")
+        XCTAssertNotNil(binding)
+        XCTAssertTrue(binding?.isStillCurrent(currentToken: "token-a") ?? false)
+        // 上传慢时换账号：令牌变了，投递下一步必须取消。
+        XCTAssertFalse(binding?.isStillCurrent(currentToken: "token-b") ?? true)
+        XCTAssertFalse(binding?.isStillCurrent(currentToken: nil) ?? true)
+        XCTAssertNil(ChatDeliveryBinding.make(ownerID: nil, token: "token-a"))
+        XCTAssertNil(ChatDeliveryBinding.make(ownerID: 10, token: nil))
+        XCTAssertNil(ChatDeliveryBinding.make(ownerID: 0, token: "token-a"))
+
+        let mine = ChatMessage(
+            id: "m1", senderId: 10, recipientId: 20, content: "信",
+            createdAt: 1_700_000_000_000, kindRaw: "letter", images: nil, voice: nil,
+            deliveryStateRaw: ChatDeliveryState.failed.rawValue
+        )
+        let theirs = ChatMessage(
+            id: "m2", senderId: 99, recipientId: 20, content: "信",
+            createdAt: 1_700_000_000_000, kindRaw: "letter", images: nil, voice: nil,
+            deliveryStateRaw: ChatDeliveryState.failed.rawValue
+        )
+        XCTAssertTrue(binding?.owns(mine) ?? false)
+        XCTAssertFalse(binding?.owns(theirs) ?? true)
+    }
+
+    func testSendingAndBurnImagesHaveNoViewerActions() {
+        func imageMessage(state: ChatDeliveryState?, burn: Bool = false) -> ChatMessage {
+            ChatMessage(
+                id: "img-msg", senderId: 10, recipientId: 20, content: "[图片]",
+                createdAt: 1_700_000_000_000, kindRaw: "image",
+                images: [ChatImageAttachment(id: "att-1")], voice: nil,
+                deliveryStateRaw: state?.rawValue, burnAfterRead: burn ? true : nil
+            )
+        }
+        // 发送中：查看器与长按菜单同一禁令，不可转发不可删。
+        let sending = imageMessage(state: .sending)
+        XCTAssertFalse(sending.canForward)
+        XCTAssertFalse(sending.canDeleteLocally)
+        XCTAssertFalse(sending.imageViewerActionsAllowed(attachmentID: "att-1"))
+        // 发送失败/已送达：恢复动作；附件 id 对不上（投递换 id 后旧查看器）仍禁用。
+        XCTAssertTrue(imageMessage(state: .failed).imageViewerActionsAllowed(attachmentID: "att-1"))
+        XCTAssertTrue(imageMessage(state: nil).imageViewerActionsAllowed(attachmentID: "att-1"))
+        XCTAssertFalse(imageMessage(state: nil).imageViewerActionsAllowed(attachmentID: "old-local-id"))
+        // 阅后即焚对称禁令不回退：不可转发，查看器无动作。
+        let burn = imageMessage(state: nil, burn: true)
+        XCTAssertFalse(burn.canForward)
+        XCTAssertFalse(burn.imageViewerActionsAllowed(attachmentID: "att-1"))
+    }
+
+    func testChatReadVisibilityRequiresAppearedActiveAndUncovered() {
+        XCTAssertTrue(ChatReadVisibility.shouldMarkRead(appeared: true, sceneActive: true, covered: false))
+        // 切页签/被推入页面盖住：不标已读。
+        XCTAssertFalse(ChatReadVisibility.shouldMarkRead(appeared: false, sceneActive: true, covered: false))
+        // sheet/信纸/全屏图盖住：不标已读。
+        XCTAssertFalse(ChatReadVisibility.shouldMarkRead(appeared: true, sceneActive: true, covered: true))
+        // App 不在前台：不标已读。
+        XCTAssertFalse(ChatReadVisibility.shouldMarkRead(appeared: true, sceneActive: false, covered: false))
+    }
+
+    func testDeletionBroadcastRoundTripsAndIgnoresInvalidIDs() {
+        let center = NotificationCenter()
+        var received: [Notification] = []
+        let tokens = [
+            center.addObserver(forName: .tanzhenPostDeleted, object: nil, queue: nil) { received.append($0) },
+            center.addObserver(forName: .tanzhenResponseDeleted, object: nil, queue: nil) { received.append($0) },
+            center.addObserver(forName: .tanzhenChatMessageDeleted, object: nil, queue: nil) { received.append($0) },
+        ]
+        defer { tokens.forEach { center.removeObserver($0) } }
+
+        TanzhenDeletionBroadcast.postDeleted(postID: 42, center: center)
+        TanzhenDeletionBroadcast.responseDeleted(postID: 42, responseID: 7, center: center)
+        TanzhenDeletionBroadcast.chatMessageDeleted(ownerID: 10, peerID: 20, messageID: "m1", center: center)
+        TanzhenDeletionBroadcast.postDeleted(postID: 0, center: center)
+        TanzhenDeletionBroadcast.responseDeleted(postID: 42, responseID: 0, center: center)
+
+        XCTAssertEqual(received.count, 3)
+        XCTAssertEqual(TanzhenDeletionBroadcast.postID(from: received[0].userInfo), 42)
+        let response = TanzhenDeletionBroadcast.responseDeletion(from: received[1].userInfo)
+        XCTAssertEqual(response?.postID, 42)
+        XCTAssertEqual(response?.responseID, 7)
+        let chat = TanzhenDeletionBroadcast.chatMessageDeletion(from: received[2].userInfo)
+        XCTAssertEqual(chat?.ownerID, 10)
+        XCTAssertEqual(chat?.peerID, 20)
+        XCTAssertEqual(chat?.messageID, "m1")
+        XCTAssertNil(TanzhenDeletionBroadcast.postID(from: nil))
+        XCTAssertNil(TanzhenDeletionBroadcast.responseDeletion(from: ["postId": 1]))
+    }
+
+    func testRemovingResponseUpdatesPreviewAndCount() {
+        let response = Response(
+            id: 7, postId: 42, userId: 10, authorPublicId: nil, authorNickname: nil,
+            authorAvatarId: nil, type: "message", message: "回应", createdAt: 1_700_000_000_000,
+            understandingCount: 0, viewerUnderstood: false, replyToResponseId: nil,
+            replyToUserId: nil, replyToAuthorNickname: nil
+        )
+        let post = Post(
+            id: 42, userId: 20, authorPublicId: nil, authorNickname: nil, authorAvatarId: nil,
+            mood: nil, content: "片刻", createdAt: 1_700_000_000_000,
+            visibilityRaw: Visibility.public.rawValue, reactionCount: 0, viewerUnderstood: false,
+            messageCount: 3, matchReasons: nil, images: nil, video: nil, comments: [response]
+        )
+        let other = Post(
+            id: 43, userId: 20, authorPublicId: nil, authorNickname: nil, authorAvatarId: nil,
+            mood: nil, content: "另一条", createdAt: 1_700_000_000_000,
+            visibilityRaw: Visibility.public.rawValue, reactionCount: 0, viewerUnderstood: false,
+            messageCount: 1, matchReasons: nil, images: nil, video: nil, comments: []
+        )
+
+        let updated = [post, other].removingResponse(postID: 42, responseID: 7)
+        XCTAssertTrue(updated[0].visibleComments.isEmpty)
+        XCTAssertEqual(updated[0].messageCount, 2)
+        XCTAssertEqual(updated[1].messageCount, 1)
+        // 计数不减到负数；删片刻只删目标。
+        XCTAssertEqual(post.removingResponse(id: 999).messageCount, 2)
+        XCTAssertEqual([post, other].removingPost(id: 42).map(\.id), [43])
+    }
+
+    func testConversationPreviewUpdatesAfterMessageDeletion() throws {
+        func profile(id: Int) throws -> PublicProfile {
+            try JSONDecoder().decode(
+                PublicProfile.self,
+                from: Data("{\"id\": \(id), \"publicId\": \"user\(id)\"}".utf8)
+            )
+        }
+        func message(id: String, at createdAt: Double) -> ChatMessage {
+            ChatMessage(
+                id: id, senderId: 20, recipientId: 10, content: id,
+                createdAt: createdAt, kindRaw: "text", images: nil, voice: nil
+            )
+        }
+        let conversations = [
+            Conversation(profile: try profile(id: 20), lastMessage: message(id: "newest", at: 3_000)),
+            Conversation(profile: try profile(id: 30), lastMessage: message(id: "older", at: 2_000)),
+        ]
+        // 删掉最新一条后预览退回上一条并重排到后面。
+        let updated = conversations.updatingLastMessage(message(id: "previous", at: 1_000), forPeerID: 20)
+        XCTAssertEqual(updated.map(\.profile.id), [30, 20])
+        XCTAssertEqual(updated.last?.lastMessage?.id, "previous")
+        // 删光后预览为空（列表据此隐藏该行），其他会话不受影响。
+        let cleared = updated.updatingLastMessage(nil, forPeerID: 20)
+        XCTAssertNil(cleared.first(where: { $0.profile.id == 20 })?.lastMessage)
+        XCTAssertEqual(cleared.first(where: { $0.profile.id == 30 })?.lastMessage?.id, "older")
+    }
+
     private func decode(_ json: String) throws -> ChatMessage {
         try JSONDecoder().decode(ChatMessage.self, from: Data(json.utf8))
     }

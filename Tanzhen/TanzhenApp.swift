@@ -331,6 +331,29 @@ actor ContentSnapshotStore {
         }
     }
 
+    /// 删回应成功后同步列表快照（广场/记录/个人空间的预览评论与计数），
+    /// 避免下次离线打开又看见已删除的回应。详情快照由详情页自己
+    /// 保存更新后的版本，这里不重复改，避免计数减两次。
+    func removeResponse(ownerID: Int, postID: Int, responseID: Int) {
+        guard ownerID > 0, postID > 0, responseID > 0 else { return }
+        for kind in [PostSnapshotKind.encounters, .ownPosts] {
+            guard let cached = posts(ownerID: ownerID, kind: kind),
+                  cached.contains(where: { $0.id == postID }) else { continue }
+            try? savePosts(
+                cached.removingResponse(postID: postID, responseID: responseID),
+                ownerID: ownerID,
+                kind: kind
+            )
+        }
+        updateMomentFiles(in: accountURL(ownerID: ownerID)) { moments in
+            PublicMoments(
+                profile: moments.profile,
+                posts: moments.posts.removingResponse(postID: postID, responseID: responseID),
+                access: moments.access
+            )
+        }
+    }
+
     func removeUserLookup(ownerID: Int, publicID: String) {
         guard ownerID > 0, let key = publicIDKey(publicID) else { return }
         try? FileManager.default.removeItem(

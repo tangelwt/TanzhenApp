@@ -726,12 +726,13 @@ struct PostDetailView: View {
     }
 
     private func deletePost() async {
+        // 只删自己的：菜单已按作者显示，这里再兜底核对。
+        guard detail?.post.userId == session.me?.id else { return }
         do {
             try await API.shared.deletePost(id: postId)
-            // 广播给广场/记录列表即时移除，返回时不再看见已删除的片刻。
-            NotificationCenter.default.post(
-                name: .tanzhenPostDeleted, object: nil, userInfo: ["postId": postId]
-            )
+            // 统一广播给广场/好友空间/记录/个人空间即时移除，
+            // 返回时不再看见已删除的片刻。
+            TanzhenDeletionBroadcast.postDeleted(postID: postId)
             if let ownerID = session.me?.id {
                 await ContentSnapshotStore.shared.removePost(ownerID: ownerID, postID: postId)
                 await ContentSnapshotStore.shared.removePostDetail(ownerID: ownerID, postID: postId)
@@ -741,18 +742,25 @@ struct PostDetailView: View {
     }
 
     private func deleteResponse(_ response: Response) async {
+        // 只删自己的回应：长按菜单已按作者显示，这里再兜底核对。
+        guard response.userId == session.me?.id else { return }
         do {
             try await API.shared.deleteResponse(responseId: response.id)
             if let detail {
                 let updated = PostDetail(
-                    post: detail.post,
+                    post: detail.post.removingResponse(id: response.id),
                     responses: detail.responses.filter { $0.id != response.id }
                 )
                 self.detail = updated
                 if let ownerID = session.me?.id {
                     try? await ContentSnapshotStore.shared.savePostDetail(updated, ownerID: ownerID)
+                    await ContentSnapshotStore.shared.removeResponse(
+                        ownerID: ownerID, postID: postId, responseID: response.id
+                    )
                 }
             }
+            // 统一广播：广场卡片预览评论与回应计数即时更新。
+            TanzhenDeletionBroadcast.responseDeleted(postID: postId, responseID: response.id)
             flash("已删除回应")
         } catch { flash(error.localizedDescription) }
     }

@@ -66,6 +66,16 @@ struct TodayView: View {
             }
         }
         .task { await vm.load() }
+        .onReceive(NotificationCenter.default.publisher(for: .tanzhenPostDeleted)) { note in
+            if let postID = TanzhenDeletionBroadcast.postID(from: note.userInfo) {
+                vm.removeDeletedPost(id: postID)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .tanzhenResponseDeleted)) { note in
+            if let deletion = TanzhenDeletionBroadcast.responseDeletion(from: note.userInfo) {
+                vm.removeDeletedResponse(postID: deletion.postID, responseID: deletion.responseID)
+            }
+        }
     }
 
     private var header: some View {
@@ -116,16 +126,37 @@ final class FeedVM: ObservableObject {
     @Published var posts: [Post] = []
     @Published var loading = false
     @Published var error: String?
+    private var loadGeneration = 0
 
     func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
         loading = true
-        defer { loading = false }
+        defer {
+            if generation == loadGeneration { loading = false }
+        }
         do {
-            posts = try await API.shared.posts(scope: .today)
+            let refreshed = try await API.shared.posts(scope: .today)
+            guard generation == loadGeneration, !Task.isCancelled else { return }
+            posts = refreshed
             error = nil
         } catch {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             self.error = error.localizedDescription
         }
+    }
+
+    /// 删除广播：即时移除/更新，在途刷新失效并复位 loading 不转圈。
+    func removeDeletedPost(id: Int) {
+        loadGeneration += 1
+        loading = false
+        posts = posts.removingPost(id: id)
+    }
+
+    func removeDeletedResponse(postID: Int, responseID: Int) {
+        loadGeneration += 1
+        loading = false
+        posts = posts.removingResponse(postID: postID, responseID: responseID)
     }
 }
 
