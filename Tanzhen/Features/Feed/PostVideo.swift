@@ -184,9 +184,17 @@ struct PostVideoView: View {
     let postID: Int
     let video: PostVideo
     var expanded = false
+    var allowsShare = true
 
+    @EnvironmentObject private var session: Session
     @State private var poster: UIImage?
     @State private var showingPlayer = false
+    @State private var showingShare = false
+
+    private var shareReference: SharedMomentReference? {
+        guard allowsShare, session.me != nil else { return nil }
+        return SharedMomentReference(postID: postID, attachment: .video(video.id))
+    }
 
     var body: some View {
         ZStack {
@@ -242,9 +250,26 @@ struct PostVideoView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("播放视频")
         .accessibilityAddTraits(.isButton)
+        .overlay(alignment: .topTrailing) {
+            if shareReference != nil {
+                Button { showingShare = true } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(.black.opacity(0.45), in: Circle())
+                }
+                .padding(Theme.S.sm)
+                .buttonStyle(.plain)
+                .accessibilityLabel("分享视频")
+            }
+        }
         .task(id: video.id) { await loadPoster() }
         .fullScreenCover(isPresented: $showingPlayer) {
-            PostVideoPlayerScreen(postID: postID, video: video)
+            PostVideoPlayerScreen(postID: postID, video: video, allowsShare: allowsShare)
+        }
+        .sheet(isPresented: $showingShare) {
+            if let shareReference { MomentShareSheet(reference: shareReference) }
         }
     }
 
@@ -261,13 +286,21 @@ struct PostVideoView: View {
 }
 
 /// 苹果原生播放器全屏页：原规格、系统控制条，播完停住不连播。
-private struct PostVideoPlayerScreen: View {
+struct PostVideoPlayerScreen: View {
     let postID: Int
     let video: PostVideo
+    var allowsShare = true
+    @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
     @State private var failed = false
     @State private var resourceLoader: PostVideoResourceLoader?
+    @State private var showingShare = false
+
+    private var shareReference: SharedMomentReference? {
+        guard allowsShare, session.me != nil else { return nil }
+        return SharedMomentReference(postID: postID, attachment: .video(video.id))
+    }
 
     var body: some View {
         ZStack {
@@ -295,6 +328,26 @@ private struct PostVideoPlayerScreen: View {
             }
             .padding(24)
             .accessibilityLabel("关闭")
+        }
+        .overlay(alignment: .topLeading) {
+            if shareReference != nil {
+                Button {
+                    player?.pause()
+                    showingShare = true
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(.white.opacity(0.16), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(24)
+                .accessibilityLabel("分享视频")
+            }
+        }
+        .sheet(isPresented: $showingShare) {
+            if let shareReference { MomentShareSheet(reference: shareReference) }
         }
         .task { await prepare() }
         .onReceive(

@@ -17,6 +17,20 @@ case "$TANZHEN_API_ENVIRONMENT" in
   beta) api_origin='https://aipeini.cn/tanzhen-beta' ;;
   *) echo '::error::Select the production or beta environment.'; exit 1 ;;
 esac
+
+build_audience="${TANZHEN_BUILD_AUDIENCE:-INTERNAL_ONLY}"
+case "$build_audience" in
+  INTERNAL_ONLY) internal_testing_only=true ;;
+  APP_STORE_ELIGIBLE)
+    if [[ "$TANZHEN_API_ENVIRONMENT" != production ]]; then
+      echo '::error::An App Store-eligible build requires the production API.'
+      exit 1
+    fi
+    internal_testing_only=false
+    ;;
+  *) echo '::error::Select a valid App Store Connect build audience.'; exit 1 ;;
+esac
+printf 'App Store Connect build audience: %s\n' "$build_audience"
 printf 'TestFlight backend: %s (%s)\n' "$TANZHEN_API_ENVIRONMENT" "$api_origin"
 curl --fail --silent --show-error --max-time 20 "$api_origin/api/guest/meet" |
   python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin)["posts"], list)'
@@ -86,8 +100,9 @@ xcodebuild archive -project Tanzhen.xcodeproj -scheme Tanzhen -configuration Rel
 
 app_info="$archive/Products/Applications/探真.app/Info.plist"
 if [[ "$(/usr/libexec/PlistBuddy -c 'Print :TanzhenAPIOrigin' "$app_info")" != "$api_origin" ||
-      "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_info")" != "$bundle_id" ]]; then
-  echo '::error::The signed archive has an unexpected API origin or Bundle ID.'
+      "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_info")" != "$bundle_id" ||
+      "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app_info")" != "$build" ]]; then
+  echo '::error::The signed archive has an unexpected API origin, Bundle ID, or build number.'
   exit 1
 fi
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_info")"
@@ -98,7 +113,7 @@ cat > "$signing_dir/ExportOptions.plist" <<EOF
 <plist version="1.0"><dict>
   <key>method</key><string>app-store-connect</string>
   <key>destination</key><string>upload</string>
-  <key>testFlightInternalTestingOnly</key><true/>
+  <key>testFlightInternalTestingOnly</key><$internal_testing_only/>
   <key>manageAppVersionAndBuildNumber</key><false/>
   <key>signingStyle</key><string>manual</string>
   <key>signingCertificate</key><string>Apple Distribution</string>
@@ -111,7 +126,7 @@ xcodebuild -exportArchive -archivePath "$archive" -exportPath "$RUNNER_TEMP/Tanz
   -exportOptionsPlist "$signing_dir/ExportOptions.plist" -allowProvisioningUpdates \
   -authenticationKeyPath "$signing_dir/AuthKey.p8" \
   -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-printf 'Uploaded internal TestFlight build %s for %s.\n' "$build" "$bundle_id"
+printf 'Uploaded %s build %s for %s to App Store Connect.\n' "$build_audience" "$build" "$bundle_id"
 printf 'build_number=%s\n' "$build" >> "$GITHUB_OUTPUT"
-printf '## TestFlight %s (%s)\n\nBackend: **%s** (%s)\n' \
-  "$version" "$build" "$TANZHEN_API_ENVIRONMENT" "$api_origin" >> "$GITHUB_STEP_SUMMARY"
+printf '## TestFlight %s (%s)\n\nBackend: **%s** (%s)\n\nBuild audience: **%s**\n' \
+  "$version" "$build" "$TANZHEN_API_ENVIRONMENT" "$api_origin" "$build_audience" >> "$GITHUB_STEP_SUMMARY"

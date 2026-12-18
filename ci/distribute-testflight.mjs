@@ -8,6 +8,10 @@ const issuer = required('ASC_ISSUER_ID');
 const groupID = required('TANZHEN_INTERNAL_GROUP_ID');
 const testerHash = required('TANZHEN_TESTER_SHA256').toLowerCase();
 const key = createPrivateKey(required('ASC_KEY_P8'));
+const expectedAudience = process.env.TANZHEN_BUILD_AUDIENCE?.trim() || 'INTERNAL_ONLY';
+if (!['INTERNAL_ONLY', 'APP_STORE_ELIGIBLE'].includes(expectedAudience)) {
+    throw new Error('Select a valid App Store Connect build audience.');
+}
 
 function required(name) {
     const value = process.env[name]?.trim();
@@ -70,6 +74,10 @@ if (!app) throw new Error(`The API key cannot access ${bundleID}.`);
 const groups = await list(`/v1/apps/${app.id}/betaGroups`);
 const group = groups.find(entry => entry.id === groupID && entry.attributes.isInternalGroup);
 if (!group) throw new Error('The configured group must be an internal TestFlight group on Tanzhen.');
+if (expectedAudience === 'APP_STORE_ELIGIBLE' &&
+    groups.some(entry => entry.id !== group.id && entry.attributes.hasAccessToAllBuilds)) {
+    throw new Error('Another TestFlight group has automatic access to all builds.');
+}
 const testers = await list(`/v1/betaGroups/${group.id}/betaTesters`);
 const email = testers[0]?.attributes?.email;
 if (testers.length !== 1 || typeof email !== 'string' ||
@@ -93,6 +101,9 @@ if (process.argv.includes('--check-group')) {
             throw new Error(`Apple flagged build ${version} as ${state}.`);
         }
         if (state === 'VALID') {
+            if (build.attributes.buildAudienceType !== expectedAudience) {
+                throw new Error(`Build ${version} audience is ${build.attributes.buildAudienceType}, expected ${expectedAudience}.`);
+            }
             const detail = await request(`/v1/builds/${build.id}/buildBetaDetail`);
             internalState = detail.data.attributes.internalBuildState;
             if (stoppedStates.has(internalState)) throw new Error(`Internal testing requires attention: ${internalState}.`);
@@ -110,5 +121,5 @@ if (process.argv.includes('--check-group')) {
     if (!(await list(relation)).some(item => item.id === build.id)) {
         throw new Error(`Build ${version} could not be verified in the internal group.`);
     }
-    console.log(`Verified build ${version} in the internal TestFlight group.`);
+    console.log(`Verified ${expectedAudience} build ${version} in the internal TestFlight group.`);
 }

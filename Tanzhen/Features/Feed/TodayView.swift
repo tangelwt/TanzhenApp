@@ -182,12 +182,12 @@ struct PostCard: View {
             }
 
             if let video = post.video {
-                PostVideoView(postID: post.id, video: video)
+                PostVideoView(postID: post.id, video: video, allowsShare: post.visibility != .private)
                     .padding(.top, 13)
             }
 
             if !post.postImages.isEmpty {
-                PostImagesView(postID: post.id, images: post.postImages)
+                PostImagesView(postID: post.id, images: post.postImages, allowsShare: post.visibility != .private)
                     .padding(.top, 13)
             }
 

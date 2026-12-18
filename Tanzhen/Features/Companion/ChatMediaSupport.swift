@@ -182,8 +182,8 @@ struct ChatImagesBubble: View {
 /// （阅后即焚图片保持禁令），普通慢信由 ChatView 传入三项动作。
 struct FullScreenChatImageView: View {
     let image: UIImage
-    /// 默认不分享（阅后即焚禁令）；普通慢信显式传 true。
-    var allowsShare: Bool = false
+    /// 默认没有分享入口；普通慢信提供应用内转发动作。
+    var onShare: (() -> Void)? = nil
     var isFavorite: Bool? = nil
     var onToggleFavorite: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
@@ -191,7 +191,8 @@ struct FullScreenChatImageView: View {
     var body: some View {
         FullScreenPostImage(
             image: image,
-            allowsShare: allowsShare,
+            allowsShare: onShare != nil,
+            onShare: onShare,
             isFavorite: isFavorite,
             onToggleFavorite: onToggleFavorite,
             onDelete: onDelete,

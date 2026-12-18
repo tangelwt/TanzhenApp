@@ -593,6 +593,8 @@ struct EncounterPostCard: View {
     @State private var feedback: String?
     @State private var showingDeleteConfirmation = false
     @State private var showingOptions = false
+    @State private var shareAfterOptions = false
+    @State private var showingShare = false
     @State private var showingReportConfirmation = false
     @State private var profileDestination: String?
     @State private var showingDetailFromBodyTap = false
@@ -615,6 +617,9 @@ struct EncounterPostCard: View {
 
     private var responseCount: Int { max(post.messageCount ?? 0, comments.count) }
     private var previewComments: [Response] { EncounterCommentPreview.items(from: comments) }
+    private var canShare: Bool {
+        session.me != nil && post.visibility != .private && !session.locallyBlockedUserIDs.contains(post.userId)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -710,10 +715,20 @@ struct EncounterPostCard: View {
         } message: {
             Text("文字、图片和收到的回应都会删除，无法恢复。")
         }
-        .sheet(isPresented: $showingOptions) {
+        .sheet(isPresented: $showingOptions, onDismiss: {
+            if shareAfterOptions {
+                shareAfterOptions = false
+                showingShare = true
+            }
+        }) {
             optionsSheet
-                .presentationDetents([.height(360)])
+                .presentationDetents([.height(canShare ? 420 : 360)])
                 .presentationDragIndicator(.hidden)
+        }
+        .sheet(isPresented: $showingShare) {
+            if canShare, let reference = SharedMomentReference(postID: post.id) {
+                MomentShareSheet(reference: reference)
+            }
         }
         .confirmationDialog("举报这条内容？", isPresented: $showingReportConfirmation, titleVisibility: .visible) {
             Button("确定举报", role: .destructive) { Task { await reportPost() } }
@@ -750,6 +765,14 @@ struct EncounterPostCard: View {
                 .accessibilityLabel("关闭")
             }
             .padding(.bottom, Theme.S.sm)
+
+            if canShare {
+                optionRow(icon: "square.and.arrow.up", title: L10n.string("分享片刻")) {
+                    shareAfterOptions = true
+                    showingOptions = false
+                }
+                optionDivider
+            }
 
             if isOwn {
                 if let publicID = session.me?.publicId, !publicID.isEmpty {
@@ -957,12 +980,12 @@ struct EncounterPostCard: View {
             }
 
             if let video = post.video {
-                PostVideoView(postID: post.id, video: video)
+                PostVideoView(postID: post.id, video: video, allowsShare: canShare)
                     .padding(.top, Theme.S.md)
             }
 
             if !post.postImages.isEmpty {
-                PostImagesView(postID: post.id, images: post.postImages)
+                PostImagesView(postID: post.id, images: post.postImages, allowsShare: canShare)
                     .padding(.top, 13)
             }
 
@@ -1475,12 +1498,15 @@ private struct DailyQuestionBannerImage: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture {
-            if let image { fullScreen = FullScreenImage(image: image) }
+            if let image { fullScreen = FullScreenImage(image: image, mediaID: post.bannerImageID) }
         }
         .fullScreenCover(item: $fullScreen) { item in
-            // 每日一问：分享 + 收藏这条问题（游客未登录只分享），不删除。
-            FullScreenPostImage(
+            // 每日一问：登录后可分享原图引用、收藏这条问题。
+            MomentImageViewer(
                 image: item.image,
+                reference: session.me == nil ? nil : item.mediaID.flatMap {
+                    SharedMomentReference(postID: post.id, attachment: .image($0))
+                },
                 isFavorite: session.me.map {
                     SavedMomentsStore.ids(for: $0.id, in: savedMoments).contains(post.id)
                 },

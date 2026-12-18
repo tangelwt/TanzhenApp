@@ -435,6 +435,32 @@ final class TanzhenLinkTests: XCTestCase {
         XCTAssertEqual(Pseudonym.of(15), L10n.string("风停了"))
     }
 
+    func testSharedMomentReferencesRoundTripWithoutPostContent() throws {
+        for text in [
+            "tanzhen-share:v1:moment:42",
+            "tanzhen-share:v1:moment:42:image:7",
+            "tanzhen-share:v1:moment:42:video:8"
+        ] {
+            let reference = try XCTUnwrap(SharedMomentReference(messageText: text))
+            XCTAssertEqual(reference.messageText, text)
+            XCTAssertFalse(reference.previewText.contains(text))
+            XCTAssertEqual(SharedMomentReference(messageText: reference.messageText), reference)
+        }
+    }
+
+    func testSharedMomentReferenceRejectsMalformedOrNonCanonicalMessages() {
+        for text in [
+            "hello tanzhen-share:v1:moment:42", "tanzhen-share:v2:moment:42",
+            "tanzhen-share:v1:moment:0", "tanzhen-share:v1:moment:-1",
+            "tanzhen-share:v1:moment:042", "tanzhen-share:v1:moment:+42",
+            "tanzhen-share:v1:moment:42:image:0", "tanzhen-share:v1:moment:42:audio:9",
+            "tanzhen-share:v1:moment:42:image:7:extra", "tanzhen-share:v1:moment:42:",
+            "tanzhen-share:v1:moment:42\n", "tanzhen-share:v1:moment:99999999999999999999999"
+        ] {
+            XCTAssertNil(SharedMomentReference(messageText: text), text)
+        }
+    }
+
     private func makePost(
         id: Int,
         userId: Int,

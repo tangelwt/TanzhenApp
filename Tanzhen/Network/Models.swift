@@ -1324,7 +1324,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         }
         switch kind {
         case .text:
-            return content
+            return SharedMomentReference(messageText: content)?.previewText ?? content
         case .image:
             let count = chatImages.count
             return count > 1 ? L10n.format("[图片] %lld 张", Int64(count)) : L10n.string("[图片]")

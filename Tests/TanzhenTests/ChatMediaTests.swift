@@ -25,6 +25,18 @@ final class ChatMediaTests: XCTestCase {
         XCTAssertNil(message.voice)
     }
 
+    func testSharedMomentPreviewUsesFriendlyLabel() throws {
+        let reference = try XCTUnwrap(SharedMomentReference(messageText: "tanzhen-share:v1:moment:42:image:17"))
+        let message = ChatMessage(
+            id: "share-1", senderId: 10, recipientId: 20,
+            content: reference.messageText, createdAt: 1700000000000,
+            kindRaw: "text", images: nil, voice: nil
+        )
+
+        XCTAssertEqual(message.previewText, reference.previewText)
+        XCTAssertNotEqual(message.previewText, message.content)
+    }
+
     func testImageMessageAcceptsIntegerAndStringAttachmentIDs() throws {
         let message = try decode(
             """

@@ -46,6 +46,7 @@ struct PostDetailView: View {
     @State private var toast: String?
     @State private var showReport = false
     @State private var showBlockConfirm = false
+    @State private var showingShare = false
     @State private var activeLoadKey = ""
     @State private var loadGeneration = 0
     @FocusState private var messageFieldFocused: Bool
@@ -92,12 +93,17 @@ struct PostDetailView: View {
         .navigationTitle(L10n.string(source == .encounter ? "遇见的片刻" : "记录"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if source != .records, let d = detail {
+            if let d = detail, source != .records || canShare(d.post) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("举报这条内容", systemImage: "flag") { showReport = true }
-                        Button("拉黑这个人", systemImage: "hand.raised", role: .destructive) {
-                            showBlockConfirm = true
+                        if canShare(d.post) {
+                            Button("分享片刻", systemImage: "square.and.arrow.up") { showingShare = true }
+                        }
+                        if source != .records {
+                            Button("举报这条内容", systemImage: "flag") { showReport = true }
+                            Button("拉黑这个人", systemImage: "hand.raised", role: .destructive) {
+                                showBlockConfirm = true
+                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis")
@@ -105,6 +111,11 @@ struct PostDetailView: View {
                     .orangeToolbarButton(circle: true)
                     .id(d.post.id)
                 }
+            }
+        }
+        .sheet(isPresented: $showingShare) {
+            if let detail, canShare(detail.post), let reference = SharedMomentReference(postID: detail.post.id) {
+                MomentShareSheet(reference: reference)
             }
         }
         .confirmationDialog("举报这条内容？", isPresented: $showReport, titleVisibility: .visible) {
@@ -146,6 +157,10 @@ struct PostDetailView: View {
 
     // MARK: - 内容
 
+    private func canShare(_ post: Post) -> Bool {
+        session.me != nil && post.visibility != .private && !session.locallyBlockedUserIDs.contains(post.userId)
+    }
+
     private func content(_ d: PostDetail) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -158,12 +173,12 @@ struct PostDetailView: View {
                     }
 
                     if let video = d.post.video {
-                        PostVideoView(postID: d.post.id, video: video, expanded: true)
+                        PostVideoView(postID: d.post.id, video: video, expanded: true, allowsShare: canShare(d.post))
                             .padding(.top, Theme.S.md)
                     }
 
                     if !d.post.postImages.isEmpty {
-                        PostImagesView(postID: d.post.id, images: d.post.postImages, expanded: true)
+                        PostImagesView(postID: d.post.id, images: d.post.postImages, expanded: true, allowsShare: canShare(d.post))
                             .padding(.top, 13)
                     }
 

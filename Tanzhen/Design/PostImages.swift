@@ -7,6 +7,7 @@ struct PostImagesView: View {
     let images: [PostImage]
     /// 详情页设计稿 .expanded .moment-media 高 219，列表里 193；宽按 350 稿面换算比例。
     var expanded = false
+    var allowsShare = true
     @EnvironmentObject private var session: Session
     @AppStorage(SavedMomentsStore.storageKey) private var savedMoments = Data()
     @State private var selectedImage: FullScreenImage?
@@ -14,8 +15,8 @@ struct PostImagesView: View {
     var body: some View {
         Group {
             if images.count == 1, let image = images.first {
-                ProtectedPostImage(postID: postID, imageID: image.id, layout: .single, expanded: expanded) { image in
-                    selectedImage = FullScreenImage(image: image)
+                ProtectedPostImage(postID: postID, imageID: image.id, layout: .single, expanded: expanded) { decoded in
+                    selectedImage = FullScreenImage(image: decoded, mediaID: image.id)
                 }
                     .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.R.button))
@@ -28,8 +29,8 @@ struct PostImagesView: View {
                     spacing: Theme.S.sm
                 ) {
                     ForEach(images) { image in
-                        ProtectedPostImage(postID: postID, imageID: image.id, layout: .grid) { image in
-                            selectedImage = FullScreenImage(image: image)
+                        ProtectedPostImage(postID: postID, imageID: image.id, layout: .grid) { decoded in
+                            selectedImage = FullScreenImage(image: decoded, mediaID: image.id)
                         }
                             .frame(maxWidth: .infinity)
                             .aspectRatio(350.0 / 260.0, contentMode: .fit)
@@ -41,8 +42,11 @@ struct PostImagesView: View {
         }
         .fullScreenCover(item: $selectedImage) { selectedImage in
             // 广场/详情：分享 + 收藏这条片刻；删除走片刻 … 菜单（仅自己的），查看器不删图。
-            FullScreenPostImage(
+            MomentImageViewer(
                 image: selectedImage.image,
+                reference: allowsShare && session.me != nil
+                    ? selectedImage.mediaID.flatMap { SharedMomentReference(postID: postID, attachment: .image($0)) }
+                    : nil,
                 isFavorite: session.me.map {
                     SavedMomentsStore.ids(for: $0.id, in: savedMoments).contains(postID)
                 },
@@ -57,6 +61,376 @@ struct PostImagesView: View {
 struct FullScreenImage: Identifiable {
     let id = UUID()
     let image: UIImage
+    var mediaID: Int? = nil
+}
+
+/// A chat message carries only the original post and attachment identifiers.
+struct SharedMomentReference: Equatable, Identifiable {
+    enum Attachment: Equatable {
+        case post
+        case image(Int)
+        case video(Int)
+    }
+
+    let postID: Int
+    let attachment: Attachment
+
+    init?(postID: Int, attachment: Attachment = .post) {
+        guard postID > 0 else { return nil }
+        switch attachment {
+        case .image(let id), .video(let id): guard id > 0 else { return nil }
+        case .post: break
+        }
+        self.postID = postID
+        self.attachment = attachment
+    }
+
+    init?(messageText: String) {
+        let parts = messageText.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 4 || parts.count == 6,
+              parts[0] == "tanzhen-share", parts[1] == "v1", parts[2] == "moment",
+              let postID = Self.canonicalID(parts[3]) else { return nil }
+        let attachment: Attachment
+        if parts.count == 4 {
+            attachment = .post
+        } else {
+            guard let mediaID = Self.canonicalID(parts[5]) else { return nil }
+            switch parts[4] {
+            case "image": attachment = .image(mediaID)
+            case "video": attachment = .video(mediaID)
+            default: return nil
+            }
+        }
+        self.init(postID: postID, attachment: attachment)
+    }
+
+    private static func canonicalID(_ text: Substring) -> Int? {
+        guard let id = Int(text), id > 0, String(id) == String(text) else { return nil }
+        return id
+    }
+
+    var id: String { messageText }
+
+    var messageText: String {
+        let prefix = "tanzhen-share:v1:moment:\(postID)"
+        switch attachment {
+        case .post: return prefix
+        case .image(let id): return "\(prefix):image:\(id)"
+        case .video(let id): return "\(prefix):video:\(id)"
+        }
+    }
+
+    var previewText: String {
+        switch attachment {
+        case .post: return L10n.string("分享的片刻")
+        case .image: return L10n.string("分享的图片")
+        case .video: return L10n.string("分享的视频")
+        }
+    }
+
+    var icon: String {
+        switch attachment {
+        case .post: return "text.alignleft"
+        case .image: return "photo"
+        case .video: return "play.rectangle"
+        }
+    }
+
+    func matches(_ post: Post) -> Bool {
+        guard post.id == postID else { return false }
+        switch attachment {
+        case .post: return true
+        case .image(let id): return post.postImages.contains { $0.id == id }
+        case .video(let id): return post.video?.id == id
+        }
+    }
+}
+
+struct MomentImageViewer: View {
+    let image: UIImage
+    let reference: SharedMomentReference?
+    var isFavorite: Bool? = nil
+    var onToggleFavorite: (() -> Void)? = nil
+    @State private var showingShare = false
+
+    var body: some View {
+        FullScreenPostImage(
+            image: image,
+            onShare: reference == nil ? nil : { showingShare = true },
+            isFavorite: isFavorite,
+            onToggleFavorite: onToggleFavorite
+        )
+        .sheet(isPresented: $showingShare) {
+            if let reference { MomentShareSheet(reference: reference) }
+        }
+    }
+}
+
+struct MomentShareSheet: View {
+    let reference: SharedMomentReference
+    @EnvironmentObject private var session: Session
+    @Environment(\.dismiss) private var dismiss
+    @State private var profiles: [PublicProfile] = []
+    @State private var selected: PublicProfile?
+    @State private var loading = true
+    @State private var sending = false
+    @State private var sent = false
+    @State private var deliveredMessage: ChatMessage?
+    @State private var error: String?
+    @State private var ownerID: Int?
+    @State private var token: String?
+    @State private var clientID = UUID().uuidString
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: Theme.S.md) {
+                if sent {
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 42))
+                        .foregroundStyle(Theme.C.accent)
+                    Text("已分享").font(Theme.F.heading)
+                    Button("关闭") { dismiss() }.buttonStyle(OutlineButtonStyle())
+                } else if loading {
+                    ProgressView()
+                } else {
+                    Text(reference.previewText)
+                        .font(Theme.F.heading)
+                    Text("对方将按原片刻的可见范围查看。")
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Theme.C.textMuted)
+                    if profiles.isEmpty {
+                        if error != nil {
+                            Button("重试") { Task { await load() } }
+                        } else {
+                            Text("暂时没有同频好友").foregroundStyle(Theme.C.textMuted)
+                        }
+                    } else {
+                        ScrollView {
+                            VStack(spacing: Theme.S.sm) {
+                                ForEach(profiles) { profile in
+                                    Button {
+                                        if selected?.id != profile.id { clientID = UUID().uuidString }
+                                        selected = profile
+                                        error = nil
+                                    } label: {
+                                        HStack(spacing: Theme.S.md) {
+                                            ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 40)
+                                            Text(profile.displayName)
+                                                .font(Theme.F.name)
+                                                .foregroundStyle(Theme.C.text)
+                                            Spacer()
+                                            Image(systemName: selected?.id == profile.id ? "checkmark.circle.fill" : "circle")
+                                                .foregroundStyle(Theme.C.accent)
+                                        }
+                                        .frame(minHeight: 54)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(sending || deliveredMessage != nil || session.locallyBlockedUserIDs.contains(profile.id))
+                                }
+                            }
+                        }
+                        if let selected {
+                            Button(L10n.format("发送给 %@", selected.displayName)) {
+                                Task { await send(to: selected) }
+                            }
+                            .buttonStyle(OutlineButtonStyle())
+                            .disabled(sending || (deliveredMessage == nil && session.locallyBlockedUserIDs.contains(selected.id)))
+                        }
+                        if sending { ProgressView() }
+                    }
+                    if let error {
+                        Text(error).font(Theme.F.caption).foregroundStyle(Theme.C.danger)
+                    }
+                }
+            }
+            .padding(Theme.S.xl)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.C.bg)
+            .navigationTitle("选择同频好友")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }.disabled(sending)
+                }
+            }
+        }
+        .interactiveDismissDisabled(sending)
+        .task { await load() }
+        .onChange(of: session.me?.id) { _, newOwnerID in
+            if newOwnerID != ownerID { dismiss() }
+        }
+    }
+
+    private func load() async {
+        profiles = []
+        selected = nil
+        error = nil
+        loading = true
+        defer { loading = false }
+        guard let owner = session.me?.id, let currentToken = TokenStore.token else {
+            dismiss()
+            return
+        }
+        ownerID = owner
+        token = currentToken
+        do {
+            let companions = try await API.shared.companions().companions
+            guard isCurrent(ownerID: owner, token: currentToken) else { return }
+            profiles = companions.filter { $0.id != owner && !session.locallyBlockedUserIDs.contains($0.id) }
+        } catch {
+            guard isCurrent(ownerID: owner, token: currentToken) else { return }
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func isCurrent(ownerID: Int, token: String) -> Bool {
+        session.me?.id == ownerID && TokenStore.token == token && !Task.isCancelled
+    }
+
+    private func send(to profile: PublicProfile) async {
+        guard !sending, !sent, let ownerID, let token,
+              isCurrent(ownerID: ownerID, token: token),
+              deliveredMessage != nil || !session.locallyBlockedUserIDs.contains(profile.id) else { return }
+        sending = true
+        error = nil
+        defer { sending = false }
+        do {
+            let message: ChatMessage
+            if let deliveredMessage {
+                // The server already accepted it; retry only local persistence.
+                message = deliveredMessage
+            } else {
+                let detail = try await API.shared.post(id: reference.postID)
+                guard isCurrent(ownerID: ownerID, token: token) else { return }
+                guard reference.matches(detail.post), detail.post.visibility != .private,
+                      !session.locallyBlockedUserIDs.contains(detail.post.userId) else {
+                    throw APIError.server(L10n.string("这条片刻或附件已无法查看"))
+                }
+                try await ChatLocalStore.shared.saveProfile(profile, ownerID: ownerID)
+                guard isCurrent(ownerID: ownerID, token: token),
+                      !session.locallyBlockedUserIDs.contains(profile.id) else { return }
+                message = try await API.shared.sendMessage(to: profile.id, content: reference.messageText, clientID: clientID)
+                guard isCurrent(ownerID: ownerID, token: token) else { return }
+                deliveredMessage = message
+            }
+            try await ChatLocalStore.shared.save(message, ownerID: ownerID, peerID: profile.id)
+            guard isCurrent(ownerID: ownerID, token: token) else { return }
+            sent = true
+        } catch {
+            guard isCurrent(ownerID: ownerID, token: token) else { return }
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+struct SharedMomentCard: View {
+    let reference: SharedMomentReference
+    @State private var showingOriginal = false
+
+    var body: some View {
+        Button { showingOriginal = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: reference.icon)
+                    .font(.system(size: 24))
+                    .foregroundStyle(Theme.C.accent)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(reference.previewText).font(Theme.F.name)
+                    Text("查看原片刻")
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12))
+            }
+            .foregroundStyle(Theme.C.text)
+            .padding(Theme.S.md)
+            .background(Theme.C.surfaceMuted, in: RoundedRectangle(cornerRadius: Theme.R.button))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fullScreenCover(isPresented: $showingOriginal) {
+            switch reference.attachment {
+            case .post:
+                NavigationStack {
+                    PostDetailView(postId: reference.postID, source: .encounter, allowCachedContent: false)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("关闭") { showingOriginal = false }
+                            }
+                        }
+                }
+            case .image, .video:
+                SharedMomentMediaScreen(reference: reference)
+            }
+        }
+    }
+}
+
+private struct SharedMomentMediaScreen: View {
+    let reference: SharedMomentReference
+    @EnvironmentObject private var session: Session
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var video: PostVideo?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                FullScreenPostImage(image: image, allowsShare: false)
+            } else if let video {
+                PostVideoPlayerScreen(postID: reference.postID, video: video, allowsShare: false)
+            } else {
+                ZStack {
+                    Theme.C.bg.ignoresSafeArea()
+                    if failed {
+                        Text("这条片刻或附件已无法查看")
+                            .foregroundStyle(Theme.C.textMuted)
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    Button("关闭") { dismiss() }.padding(Theme.S.xl)
+                }
+            }
+        }
+        .task(id: session.me?.id) { await load() }
+    }
+
+    private func load() async {
+        image = nil
+        video = nil
+        failed = false
+        guard let owner = session.me?.id, let token = TokenStore.token else {
+            failed = true
+            return
+        }
+        do {
+            let detail = try await API.shared.post(id: reference.postID)
+            guard session.me?.id == owner, TokenStore.token == token, !Task.isCancelled else { return }
+            guard reference.matches(detail.post), !session.locallyBlockedUserIDs.contains(detail.post.userId) else {
+                failed = true
+                return
+            }
+            switch reference.attachment {
+            case .post: failed = true
+            case .image(let id):
+                let data = try await API.shared.postImageData(postID: reference.postID, imageID: id)
+                guard session.me?.id == owner, TokenStore.token == token, !Task.isCancelled else { return }
+                image = TanzhenImageDecoder.decode(data, maximumPixelSize: 2_560)
+                failed = image == nil
+            case .video:
+                video = detail.post.video
+                failed = video == nil
+            }
+        } catch {
+            guard session.me?.id == owner, TokenStore.token == token, !Task.isCancelled else { return }
+            failed = true
+        }
+    }
 }
 
 /// 苹果相册式全屏看图：双指捏合/双击缩放（UIScrollView 原生逻辑）、
@@ -65,9 +439,9 @@ struct FullScreenImage: Identifiable {
 /// 阅后即焚图片调用方不传分享/收藏/删除，保持原禁令。
 struct FullScreenPostImage: View {
     let image: UIImage
-    /// 阅后即焚图片必须传 false：分享按钮是导出通道，
-    /// 与焚毁承诺冲突；广场/普通慢信/收藏照片保持 true。
+    /// 阅后即焚图片必须传 false。普通图片仅在调用方提供站内分享操作时显示按钮。
     var allowsShare: Bool = true
+    var onShare: (() -> Void)? = nil
     var isFavorite: Bool? = nil
     var onToggleFavorite: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
@@ -77,7 +451,6 @@ struct FullScreenPostImage: View {
     @State private var zoomScale: CGFloat = 1
     @State private var dragOffset: CGSize = .zero
     @State private var isDismissing = false
-    @State private var showShare = false
     @State private var showDeleteConfirm = false
 
     private var dragProgress: CGFloat {
@@ -111,13 +484,9 @@ struct FullScreenPostImage: View {
             .accessibilityLabel("返回")
         }
         .overlay(alignment: .bottom) {
-            if allowsShare || isFavorite != nil || onDelete != nil {
+            if (allowsShare && onShare != nil) || isFavorite != nil || onDelete != nil {
                 bottomBar.opacity(isDismissing ? 0 : 1 - dragProgress)
             }
-        }
-        .sheet(isPresented: $showShare) {
-            ActivityShareSheet(items: [image])
-                .presentationDetents([.medium, .large])
         }
         .confirmationDialog("删除这张图片？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
             Button("删除", role: .destructive) {
@@ -132,8 +501,8 @@ struct FullScreenPostImage: View {
 
     private var bottomBar: some View {
         HStack(spacing: 0) {
-            if allowsShare {
-                barButton("square.and.arrow.up", label: "分享") { showShare = true }
+            if allowsShare, let onShare {
+                barButton("square.and.arrow.up", label: "分享", action: onShare)
             }
             if let isFavorite, let onToggleFavorite {
                 barButton(isFavorite ? "star.fill" : "star", label: isFavorite ? "取消收藏" : "收藏") {
@@ -313,16 +682,6 @@ private final class ZoomScrollView: UIScrollView {
         super.layoutSubviews()
         onLayout?()
     }
-}
-
-private struct ActivityShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct ProtectedPostImage: View {

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       upload_testflight:
-        description: Upload the tested build to internal TestFlight
+        description: Upload to App Store Connect and distribute to internal TestFlight
         type: boolean
         default: false
       api_environment:
@@ -59,10 +59,12 @@ jobs:
 
   testflight:
     name: Upload to internal TestFlight
-    if: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testflight/zeus-v1-113') && inputs.upload_testflight }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testflight/zeus-v1-113' || github.ref == 'refs/heads/testflight/zeus-v1-114') && inputs.upload_testflight }}
     needs: test
     runs-on: macos-26-intel
     timeout-minutes: 60
+    env:
+      TANZHEN_BUILD_AUDIENCE: ${{ github.ref == 'refs/heads/testflight/zeus-v1-114' && 'APP_STORE_ELIGIBLE' || 'INTERNAL_ONLY' }}
     concurrency:
       group: tanzhen-internal-testflight
       cancel-in-progress: false
@@ -70,6 +72,16 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Verify the App Store release inputs
+        if: ${{ env.TANZHEN_BUILD_AUDIENCE == 'APP_STORE_ELIGIBLE' }}
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          TANZHEN_API_ENVIRONMENT: ${{ inputs.api_environment }}
+        run: |
+          if [[ "$BUILD_NUMBER" != 114 || "$TANZHEN_API_ENVIRONMENT" != production ]]; then
+            echo '::error::The App Store release requires production build 114.'
+            exit 1
+          fi
       - name: Verify the app and the selected internal testing group
         env:
           TANZHEN_INTERNAL_GROUP_ID: ${{ vars.TANZHEN_INTERNAL_GROUP_ID }}

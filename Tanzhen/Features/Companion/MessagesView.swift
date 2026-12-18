@@ -47,12 +47,26 @@ struct MessagesView: View {
                             .padding(.top, Theme.S.sm)
                     } else {
                         ForEach(visibleConversations) { conversation in
-                            NavigationLink {
-                                ChatView(profile: conversation.profile)
-                            } label: {
-                                conversationRow(conversation)
+                            HStack(spacing: Theme.S.sm) {
+                                NavigationLink {
+                                    ChatView(profile: conversation.profile)
+                                } label: {
+                                    conversationRow(conversation)
+                                }
+                                .buttonStyle(.plain)
+
+                                NavigationLink {
+                                    ChatView(profile: conversation.profile, directComposer: true)
+                                } label: {
+                                    Image(systemName: "envelope")
+                                        .frame(width: 44, height: 44)
+                                        .foregroundStyle(Color(hex: 0x9E5F44))
+                                        .background(Color(hex: 0xF9F0E6), in: Circle())
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(L10n.format("给 %@ 写慢信", conversation.profile.displayName))
                             }
-                            .buttonStyle(.plain)
                             .overlay(alignment: .bottom) { PostRule() }
                         }
                     }
