@@ -513,6 +513,8 @@ private struct CornerSettingsView: View {
                 .padding(.bottom, Theme.S.sm)
             }
         }
+        // 空名单时也撑满宽度，与设置页其他框对齐（此前只包住文字）。
+        .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 0)
     }
 
