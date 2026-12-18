@@ -91,12 +91,19 @@ struct ChatView: View {
     @State private var letterFocusTargetID: UUID?
     @State private var letterFocusToken = 0
     @State private var letterResignToken = 0
-    /// 寄出前强制落字令牌：组字内容未同步进 letterBlocks 时，
-    /// 先让编辑器结束组字并同步，再读草稿寄出，不丢最后输入。
+    /// 寄出前强制落字令牌：只发给正在组字的那一段编辑器，
+    /// 它结束组字、同步最终文本后回调，寄出方才继续，不靠定时猜。
     @State private var letterCommitToken = 0
-    /// 是否有尚未落字的组字内容（只在开始/结束组字时变化，
-    /// 不随每个字母变）：让寄出按钮不因未同步误判为空信禁用。
-    @State private var letterHasComposingText = false
+    /// 正在组字的段 id（只在开始/结束组字时变化，不随每个字母变）：
+    /// 让寄出按钮不因未同步误判为空信禁用，也让落字请求只指向该段。
+    @State private var letterComposingBlockID: UUID?
+    /// 落字回调的等待者与其令牌：回调与超时兜底谁先到谁恢复，
+    /// 迟到回调因令牌对不上被忽略，不会把已寄出文字写回新信纸。
+    @State private var letterCommitWaiter: CheckedContinuation<Void, Never>?
+    @State private var letterCommitWaiterToken: Int?
+    /// 寄出全程（含落字等待）的防重入标志：连点只寄一份，
+    /// 成功/失败后在 defer 中释放。按钮转圈与禁用都看它。
+    @State private var isSendingComposer = false
     /// 当前是否正在编辑（键盘弹起），由编辑器 begin/end editing 回报，
     /// 只用于删媒体后决定是否恢复焦点，不参与收键盘。
     @State private var isLetterEditing = false
@@ -1375,7 +1382,7 @@ struct ChatView: View {
                                 .opacity(letterBurnAfterRead ? 0.35 : 1)
                         }
                         .buttonStyle(.plain)
-                        .disabled(vm.isSending || letterBurnAfterRead)
+                        .disabled(composerSending || letterBurnAfterRead)
                         .accessibilityLabel(letterBurnAfterRead
                             ? "阅后即焚的信不使用 AI 助手"
                             : "帮我想想（AI 助手）")
@@ -1388,7 +1395,7 @@ struct ChatView: View {
                             composerIcon("mic")
                         }
                         .buttonStyle(.plain)
-                        .disabled(vm.isSending || letterVoiceCount >= 4)
+                        .disabled(composerSending || letterVoiceCount >= 4)
                         .accessibilityLabel("插入语音")
 
                         Button {
@@ -1402,14 +1409,14 @@ struct ChatView: View {
                                 .clipShape(Circle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(vm.isSending)
+                        .disabled(composerSending)
                         .accessibilityLabel(letterBurnAfterRead ? "阅后即焚已打开" : "打开阅后即焚")
                     }
 
                     Button {
                         Task { await sendComposerContent() }
                     } label: {
-                        if vm.isSending {
+                        if composerSending {
                             ProgressView()
                                 .tint(.white)
                                 .frame(maxWidth: .infinity, minHeight: 52)
@@ -1422,7 +1429,7 @@ struct ChatView: View {
                     .foregroundStyle(.white)
                     .background(canSendLetter ? Theme.C.accentBtn : Color(hex: 0xD58A68), in: Capsule())
                     .buttonStyle(.plain)
-                    .disabled(!canSendLetter || vm.isSending)
+                    .disabled(!canSendLetter || composerSending)
                     .accessibilityLabel("寄出这封信")
                 }
             }
@@ -1464,12 +1471,25 @@ struct ChatView: View {
             LetterTextEditor(
                 text: Binding(
                     get: { block.wrappedValue.text ?? "" },
-                    set: { block.wrappedValue.text = $0 }
+                    set: { newValue in
+                        // 按段 id 写回：寄出成功后旧编辑器迟到的同步
+                        // 找不到原段就丢弃，不写进重置后的新信纸。
+                        if let index = letterBlocks.firstIndex(
+                            where: { $0.id == block.wrappedValue.id }
+                        ) {
+                            letterBlocks[index].text = newValue
+                        }
+                    }
                 ),
                 placeholder: L10n.string("慢慢写，不用急着说完…"),
                 focusToken: letterFocusTargetID == block.wrappedValue.id ? letterFocusToken : nil,
                 resignToken: letterResignToken,
-                commitToken: letterCommitToken,
+                // 只在寄出方真正等待落字时才下发令牌：组字刚开始时
+                // 若把当前令牌值传下去，编辑器会误判为落字请求而
+                // unmarkText 打断组字。
+                commitToken: letterCommitWaiterToken != nil
+                    && letterComposingBlockID == block.wrappedValue.id
+                    ? letterCommitToken : nil,
                 onFocus: {
                     letterToolbarRevealed = true
                     focusedLetterBlockID = block.wrappedValue.id
@@ -1487,9 +1507,20 @@ struct ChatView: View {
                     }
                 },
                 onComposingChange: { composing in
-                    if letterHasComposingText != composing {
-                        letterHasComposingText = composing
+                    if composing {
+                        if letterComposingBlockID != block.wrappedValue.id {
+                            letterComposingBlockID = block.wrappedValue.id
+                        }
+                    } else if letterComposingBlockID == block.wrappedValue.id {
+                        letterComposingBlockID = nil
                     }
+                },
+                onCommit: { token, finalText in
+                    handleLetterCommit(
+                        blockID: block.wrappedValue.id,
+                        token: token,
+                        finalText: finalText
+                    )
                 }
             )
             .frame(
@@ -1576,12 +1607,16 @@ struct ChatView: View {
     private var letterImageCount: Int { letterBlocks.filter { $0.image != nil }.count }
     private var letterVoiceCount: Int { letterBlocks.filter { $0.voice != nil }.count }
 
+    /// 寄出进行中（含落字等待与 vm 入队）：按钮转圈/禁用统一看它，
+    /// 与真实寄出状态一致，不再只依赖 vm 侧标志。
+    private var composerSending: Bool { isSendingComposer || vm.isSending }
+
     private var canSendLetter: Bool {
         let hasContent = letterBlocks.contains {
             $0.image != nil || $0.voice != nil
                 || !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        return (hasContent || letterHasComposingText)
+        return (hasContent || letterComposingBlockID != nil)
             && !preparingImages
             && letterDraftText.count <= ChatVM.maximumLength
             && letterImageCount <= ChatImagePreparer.maximumCount
@@ -1953,7 +1988,7 @@ struct ChatView: View {
                     composerIcon("sparkles")
                 }
                 .buttonStyle(.plain)
-                .disabled(vm.isSending || !pendingImages.isEmpty || pendingVoice != nil)
+                .disabled(composerSending || !pendingImages.isEmpty || pendingVoice != nil)
                 .accessibilityLabel("帮我想想（AI 助手）")
 
                 Button {
@@ -1964,13 +1999,13 @@ struct ChatView: View {
                     composerIcon("mic")
                 }
                 .buttonStyle(.plain)
-                .disabled(vm.isSending || !pendingImages.isEmpty || pendingVoice != nil)
+                .disabled(composerSending || !pendingImages.isEmpty || pendingVoice != nil)
                 .accessibilityLabel("录制语音消息")
 
                 Button {
                     Task { await sendComposerContent() }
                 } label: {
-                    if vm.isSending {
+                    if composerSending {
                         ProgressView()
                             .tint(.white)
                             .frame(width: 44, height: 44)
@@ -1983,7 +2018,7 @@ struct ChatView: View {
                 .foregroundStyle(.white)
                 .background(canSend ? Theme.C.accentBtn : Color(hex: 0xD58A68))
                 .clipShape(Circle())
-                .disabled(!canSend || vm.isSending)
+                .disabled(!canSend || composerSending)
                 .accessibilityLabel(L10n.string(pendingImages.isEmpty ? "发送慢信" : "发送图片"))
             }
         }
@@ -2019,7 +2054,7 @@ struct ChatView: View {
                 composerIcon("plus")
             }
         }
-        .disabled(vm.isSending || preparingImages || remainingImageSlots == 0
+        .disabled(composerSending || preparingImages || remainingImageSlots == 0
             || (presentation == .bubble && pendingVoice != nil))
         .accessibilityLabel(presentation == .letter ? "插入图片" : "添加图片")
     }
@@ -2040,7 +2075,7 @@ struct ChatView: View {
                     .font(Theme.F.tiny)
                     .foregroundStyle(Theme.C.textMuted)
                 Spacer()
-                if !vm.isSending {
+                if !composerSending {
                     Button("清除") {
                         clearPendingImages()
                     }
@@ -2060,7 +2095,7 @@ struct ChatView: View {
                                 .frame(width: 64, height: 64)
                                 .clipShape(RoundedRectangle(cornerRadius: Theme.R.button))
 
-                            if !vm.isSending {
+                            if !composerSending {
                                 Button { removePendingImage(image.id) } label: {
                                     Color.clear
                                         .frame(width: 44, height: 44)
@@ -2090,7 +2125,7 @@ struct ChatView: View {
                 .font(Theme.F.caption)
                 .foregroundStyle(Theme.C.text)
             Spacer()
-            if !vm.isSending {
+            if !composerSending {
                 Button {
                     pendingVoice = nil
                 } label: {
@@ -2320,14 +2355,55 @@ struct ChatView: View {
         )
     }
 
+    /// 寄出前落字握手：发令牌给组字段，等它同步完回调再继续。
+    /// 正常路径靠回调；1.5 秒超时兜底防回调丢失时永久卡住寄出，
+    /// 超时后迟到的回调会被令牌核对忽略，不复活已寄出文字。
+    private func commitComposingTextIfNeeded() async {
+        guard letterComposingBlockID != nil else { return }
+        letterCommitToken += 1
+        let token = letterCommitToken
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            letterCommitWaiter = continuation
+            letterCommitWaiterToken = token
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1500))
+                resumeLetterCommitWaiter(token: token)
+            }
+        }
+    }
+
+    /// 组字编辑器落字完成回调：核对令牌后按段 id 写回最终文本，
+    /// 再恢复寄出。令牌对不上（超时已兜底/已寄出）直接忽略。
+    private func handleLetterCommit(blockID: UUID, token: Int, finalText: String) {
+        guard letterCommitWaiterToken == token else { return }
+        if let index = letterBlocks.firstIndex(where: { $0.id == blockID }) {
+            letterBlocks[index].text = finalText
+        }
+        if letterComposingBlockID == blockID {
+            letterComposingBlockID = nil
+        }
+        resumeLetterCommitWaiter(token: token)
+    }
+
+    private func resumeLetterCommitWaiter(token: Int) {
+        guard letterCommitWaiterToken == token, let waiter = letterCommitWaiter else { return }
+        letterCommitWaiter = nil
+        letterCommitWaiterToken = nil
+        waiter.resume()
+    }
+
     private func sendComposerContent() async {
+        // 防重入：落字等待与寄出全程不可重入，连点只寄一份；
+        // 成功/失败/空信返回都在 defer 释放，可继续写再寄。
+        guard !isSendingComposer else { return }
+        isSendingComposer = true
+        defer { isSendingComposer = false }
         if presentation == .letter {
-            // 拼音尚在组字时直接寄出：先强制落字并同步进
-            // letterBlocks，等编辑器完成同步再读草稿，不丢字。
+            // 拼音尚在组字时直接寄出：先让组字段落字并回调同步，
+            // 回调到达才读草稿，不丢字；无组字时不等待直接寄。
             // 落字不收键盘，寄出失败用户可继续写；成功后走原有
             // resignLetterKeyboard，焦点令牌逻辑不变。
-            letterCommitToken += 1
-            try? await Task.sleep(for: .milliseconds(80))
+            await commitComposingTextIfNeeded()
             guard canSendLetter else { return }
             if await vm.sendLetter(letterBlocks, burnAfterRead: letterBurnAfterRead) {
                 // 寄出成功清草稿（含阅后即焚草稿的本地副本）。
@@ -2989,11 +3065,13 @@ private struct LetterTextEditor: UIViewRepresentable {
     var focusToken: Int?
     /// 数值变化 = 一次显式收键盘请求。
     var resignToken: Int
-    /// 数值变化 = 一次寄出前强制落字请求。
-    var commitToken: Int
+    /// 非 nil 且数值变化 = 一次寄出前强制落字请求（只发给组字段）。
+    var commitToken: Int?
     var onFocus: () -> Void
     var onBlur: () -> Void
     var onComposingChange: (Bool) -> Void
+    /// 落字完成回调：带令牌与编辑器最终文本，父级核对后写回并恢复寄出。
+    var onCommit: (Int, String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -3051,16 +3129,16 @@ private struct LetterTextEditor: UIViewRepresentable {
         // 组字期间不碰占位显隐的绑定判断（text 尚未同步），
         // 以编辑器实际内容为准，避免占位闪回。
         context.coordinator.placeholderLabel?.isHidden = !(view.text ?? "").isEmpty
-        if context.coordinator.handledCommitToken != commitToken {
+        if let commitToken, context.coordinator.handledCommitToken != commitToken {
             context.coordinator.handledCommitToken = commitToken
-            // 寄出前落字：结束组字并把编辑器最终文本同步进绑定。
+            // 寄出前落字：结束组字，最终文本经回调交给父级写回，
+            // 父级收到回调才寄出——握手完成，不靠定时猜同步时机。
+            // updateUIView 中不直接写状态，异步回调。
             if view.markedTextRange != nil { view.unmarkText() }
             let finalText = view.text ?? ""
-            // updateUIView 中不直接写状态，异步同步；寄出方
-            // 发令牌后会等一小段时间再读 letterBlocks。
             DispatchQueue.main.async { [self] in
-                if text != finalText { text = finalText }
                 onComposingChange(false)
+                onCommit(commitToken, finalText)
             }
         }
         // 只认令牌变化：打字/刷新/onAppear 等普通更新绝不
@@ -3549,6 +3627,10 @@ final class ChatVM: ObservableObject {
 
     private func queue(_ message: ChatMessage, media: [String: Data] = [:]) async -> Bool {
         guard let ownerID else { return false }
+        // 入队期间置寄出状态，按钮转圈/禁用与真实状态一致；
+        // 投递在后台继续，不占用这个标志。
+        isSending = true
+        defer { isSending = false }
         do {
             try await ChatLocalStore.shared.save(
                 message,

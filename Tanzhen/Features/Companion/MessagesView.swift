@@ -352,7 +352,7 @@ private struct WriteLetterPickerSheet: View {
         } catch is CancellationError {
             return
         } catch {
-            error = error.localizedDescription
+            self.error = error.localizedDescription
         }
         loading = false
     }

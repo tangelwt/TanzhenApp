@@ -456,6 +456,7 @@ final class TanzhenLinkTests: XCTestCase {
             messageCount: 0,
             matchReasons: nil,
             images: nil,
+            video: nil,
             comments: nil
         )
     }

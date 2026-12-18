@@ -146,7 +146,7 @@ struct Post: Identifiable, Codable, Equatable {
     }
 }
 
-struct PostImage: Identifiable, Codable, Equatable {
+struct PostImage: Identifiable, Codable, Hashable {
     let id: Int
 }
 
@@ -212,7 +212,7 @@ struct GuestMoment: Identifiable, Decodable, Equatable {
 
 /// 每日一问：慢客厅专属空间，横幅数据来自官方账号最新标记帖，
 /// 历史列表来自 GET /api/daily-questions（同字段，images 另带 url，客户端不用）。
-struct DailyQuestion: Decodable, Equatable {
+struct DailyQuestion: Decodable, Hashable {
     let id: Int
     let question: String
     let content: String
