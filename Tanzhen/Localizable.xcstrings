@@ -13868,6 +13868,28 @@
         }
       }
     },
+    "我的片刻": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My Moment"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "私のひととき"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 순간"
+          }
+        }
+      }
+    },
     "邀请好友下载探真": {
       "localizations": {
         "en": {

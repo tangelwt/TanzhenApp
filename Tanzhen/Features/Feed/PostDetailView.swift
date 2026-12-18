@@ -57,6 +57,12 @@ struct PostDetailView: View {
     @FocusState private var messageFieldFocused: Bool
     @AppStorage(SavedMomentsStore.storageKey) private var savedMoments = Data()
 
+    /// 标题按作者区分，不按入口：从遇见或记录点进自己的片刻都叫「我的片刻」。
+    /// 记录入口只进自己的片刻，详情未加载完时先按它判断，避免标题闪跳。
+    private var isOwnPost: Bool {
+        source == .records || (detail != nil && detail?.post.userId == session.me?.id)
+    }
+
     var body: some View {
         ZStack {
             Theme.C.bg.ignoresSafeArea()
@@ -95,7 +101,7 @@ struct PostDetailView: View {
                 replyBar
             }
         }
-        .navigationTitle(L10n.string(source == .encounter ? "遇见的片刻" : "记录"))
+        .navigationTitle(L10n.string(isOwnPost ? "我的片刻" : "遇见的片刻"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let d = detail {
