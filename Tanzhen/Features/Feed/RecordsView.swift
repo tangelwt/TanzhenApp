@@ -28,6 +28,11 @@ struct RecordsView: View {
             guard let ownerID = session.me?.id else { return }
             await vm.load(ownerID: ownerID)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .tanzhenPostDeleted)) { note in
+            if let postID = note.userInfo?["postId"] as? Int {
+                vm.removeDeletedPost(id: postID)
+            }
+        }
     }
 
     private var recordsContent: some View {
@@ -282,6 +287,13 @@ final class RecordsVM: ObservableObject {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// 详情页删除成功广播：即时移除，并让在途刷新失效。
+    func removeDeletedPost(id: Int) {
+        loadGeneration += 1
+        loading = false
+        posts.removeAll { $0.id == id }
     }
 
     func updateVisibility(_ post: Post, to visibility: Visibility, ownerID: Int, guestVisible: Bool? = nil) async {

@@ -422,6 +422,27 @@ struct LetterDraft: Codable, Equatable {
     var assistantUsed: Bool
     var updatedAt: Double
 
+    private enum CodingKeys: String, CodingKey {
+        case segments, burnAfterRead, assistantUsed, updatedAt
+    }
+
+    init(segments: [LetterDraftSegment], burnAfterRead: Bool, assistantUsed: Bool, updatedAt: Double) {
+        self.segments = segments
+        self.burnAfterRead = burnAfterRead
+        self.assistantUsed = assistantUsed
+        self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        segments = try container.decode([LetterDraftSegment].self, forKey: .segments)
+        // 旧格式草稿没有焚毁标记：无从判断原意时保守按阅后即焚恢复，
+        // 绝不默认当普通长信发送；用户在信纸上能看见火焰并可手动关掉。
+        burnAfterRead = try container.decodeIfPresent(Bool.self, forKey: .burnAfterRead) ?? true
+        assistantUsed = try container.decodeIfPresent(Bool.self, forKey: .assistantUsed) ?? false
+        updatedAt = try container.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
+    }
+
     /// 有实际内容才值得存：任一媒体段，或任一非空白文字段。
     var hasContent: Bool {
         segments.contains { segment in
@@ -1439,4 +1460,11 @@ enum RelativeTime {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
         return String(format: "%02d.%02d.%02d", (c.year ?? 0) % 100, c.month ?? 0, c.day ?? 0)
     }
+}
+
+
+extension Notification.Name {
+    /// 片刻删除成功广播（userInfo["postId"]）：详情页删除后，
+    /// 广场/记录列表收到即移除，不等下次刷新。
+    static let tanzhenPostDeleted = Notification.Name("tanzhen.post.deleted")
 }

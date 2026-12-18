@@ -343,12 +343,11 @@ actor API {
     }
 
     /// 带 token 只注销这台设备；不带则注销该账号全部设备（服务端语义）。
+    /// 只注销本设备 token。拿不到本机 token 时什么都不做，
+    /// 绝不发无 token 的注销请求（服务端旧逻辑会删账号下全部设备）。
     func unregisterPushToken(token: String? = nil) async throws {
-        if let token, !token.isEmpty {
-            _ = try await raw("/api/devices/push-token", method: "DELETE", body: ["token": token])
-        } else {
-            _ = try await raw("/api/devices/push-token", method: "DELETE")
-        }
+        guard let token, !token.isEmpty else { return }
+        _ = try await raw("/api/devices/push-token", method: "DELETE", body: ["token": token])
     }
 
     // MARK: - 我

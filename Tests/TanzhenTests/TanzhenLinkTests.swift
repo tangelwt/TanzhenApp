@@ -309,6 +309,19 @@ final class TanzhenLinkTests: XCTestCase {
         XCTAssertEqual(UnreadCounter.badgeTotal(pendingInvites: 0, unreadByPeer: [7: 3]), 3)
     }
 
+    func testLegacyLetterDraftWithoutBurnFlagRestoresAsBurn() throws {
+        // 旧格式草稿没有 burnAfterRead：保守按阅后即焚恢复，
+        // 绝不默认当普通长信发送。
+        let legacy = #"{"segments":[{"blockID":"x","kind":"text","text":"秘密"}],"updatedAt":1}"#
+        let draft = try JSONDecoder().decode(LetterDraft.self, from: Data(legacy.utf8))
+        XCTAssertTrue(draft.burnAfterRead)
+        XCTAssertFalse(draft.assistantUsed)
+        // 新格式明确 false 时保持普通长信。
+        let normal = #"{"segments":[{"blockID":"x","kind":"text","text":"你好"}],"burnAfterRead":false,"assistantUsed":false,"updatedAt":1}"#
+        let decoded = try JSONDecoder().decode(LetterDraft.self, from: Data(normal.utf8))
+        XCTAssertFalse(decoded.burnAfterRead)
+    }
+
     func testPushRouteParsing() {
         XCTAssertEqual(PushRouter.route(type: "companion_invite", fromUserID: 9), .invitations)
         XCTAssertEqual(PushRouter.route(type: "slow_letter", fromUserID: 9), .conversation(peerID: 9))

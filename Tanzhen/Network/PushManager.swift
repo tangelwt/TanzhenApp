@@ -300,8 +300,10 @@ final class AppBadgeCenter: ObservableObject {
         await refresh(blockedIDs: blockedIDs)
     }
 
-    /// 拉邀请数 + 重算本机未读，并同步图标角标。
-    /// 邀请拉取失败时保留旧数，不把红点误清。
+    /// 拉邀请数 + 从服务器收取新信息 + 重算本机未读，并同步图标角标。
+    /// 前台收到推送/回到前台都走这里：必须先把服务器中转的新信息
+    /// 落到本机再数未读，只数本机旧存量的话新信息红点不会出现。
+    /// 邀请/收取失败时保留旧数，不把红点误清。
     func refresh(blockedIDs: Set<Int>? = nil) async {
         guard let ownerID else { return }
         if let blockedIDs { self.blockedIDs = blockedIDs }
@@ -311,6 +313,9 @@ final class AppBadgeCenter: ObservableObject {
                 !self.blockedIDs.contains($0.profile.id)
             }.count
         }
+        guard self.ownerID == ownerID else { return }
+        try? await ChatInbox.shared.sync(ownerID: ownerID)
+        guard self.ownerID == ownerID else { return }
         await refreshUnread()
     }
 
@@ -440,6 +445,18 @@ final class TanzhenAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             await AppBadgeCenter.shared.refresh()
         }
         return []
+    }
+
+    /// 后台被静默推送唤醒时也收取新信息并刷新红点（不弹窗）。
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        Task { @MainActor in
+            await AppBadgeCenter.shared.refresh()
+            completionHandler(.newData)
+        }
     }
 
     /// 点系统通知：解析去向，RootView 切页签/进会话。

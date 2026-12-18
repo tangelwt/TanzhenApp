@@ -49,6 +49,9 @@ struct ChatView: View {
     private let initialDraftText: String
     /// 写信页「阅后即焚」勾选，默认关；寄出成功后复位。
     @State private var letterBurnAfterRead = false
+    /// 恢复的草稿原本是阅后即焚：寄出前双重校验用。
+    /// 只有用户在信纸工具栏亲手关掉火焰才解除，入口按钮不得清掉。
+    @State private var letterDraftBurnIntent = false
     /// 这封草稿是否已经过 AI 助手：先润色后勾焚毁时要在小字里如实说明。
     @State private var letterAssistantUsed = false
     /// 正在打开阅读的阅后即焚信；正文只存内存，合上即焚毁并清空，见 burnLetterReader。
@@ -1194,6 +1197,8 @@ struct ChatView: View {
 
                         Button {
                             letterBurnAfterRead.toggle()
+                            // 用户在信纸上亲手关掉火焰，才解除草稿焚毁意图。
+                            if !letterBurnAfterRead { letterDraftBurnIntent = false }
                         } label: {
                             Image(systemName: letterBurnAfterRead ? "flame.fill" : "flame")
                                 .font(.system(size: 16, weight: .semibold))
@@ -1387,6 +1392,14 @@ struct ChatView: View {
                 RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous)
                     .stroke(Theme.C.borderSoft, lineWidth: 1)
             )
+        }
+    }
+
+    /// 信纸上是否已有实际内容（恢复的草稿或已写段落）。
+    private var letterPaperHasContent: Bool {
+        letterBlocks.contains { block in
+            block.image != nil || block.voice != nil
+                || !(block.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
 
@@ -1923,7 +1936,9 @@ struct ChatView: View {
                 Divider()
                 Button {
                     composerFocused = false
-                    letterBurnAfterRead = false
+                    // 信纸上已有恢复的草稿时，入口不得改写它的焚毁标记：
+                    // 焚毁草稿从「写一封长信」进来也必须仍是阅后即焚。
+                    if !letterPaperHasContent { letterBurnAfterRead = false }
                     letterToolbarRevealed = false
                     showLetterComposer = true
                 } label: {
@@ -1931,7 +1946,7 @@ struct ChatView: View {
                 }
                 Button {
                     composerFocused = false
-                    letterBurnAfterRead = true
+                    if !letterPaperHasContent { letterBurnAfterRead = true }
                     letterToolbarRevealed = false
                     showLetterComposer = true
                 } label: {
@@ -2182,6 +2197,7 @@ struct ChatView: View {
         if blocks.last?.text == nil { blocks.append(LetterDraftBlock(text: "")) }
         letterBlocks = blocks
         letterBurnAfterRead = draft.burnAfterRead
+        letterDraftBurnIntent = draft.burnAfterRead
         letterAssistantUsed = draft.assistantUsed
     }
 
@@ -2307,6 +2323,11 @@ struct ChatView: View {
             // resignLetterKeyboard，焦点令牌逻辑不变。
             await commitComposingTextIfNeeded()
             guard canSendLetter else { return }
+            // 双重校验：恢复的焚毁草稿若标记被任何路径清掉且用户
+            // 未在信纸上亲手关火焰，寄出时强制按阅后即焚发送。
+            if letterDraftBurnIntent && !letterBurnAfterRead {
+                letterBurnAfterRead = true
+            }
             if await vm.sendLetter(letterBlocks, burnAfterRead: letterBurnAfterRead) {
                 // 寄出成功清草稿（含阅后即焚草稿的本地副本）。
                 letterDraftSuppressed = true
@@ -2316,6 +2337,7 @@ struct ChatView: View {
                 }
                 letterBlocks = [LetterDraftBlock(text: "")]
                 letterBurnAfterRead = false
+                letterDraftBurnIntent = false
                 letterAssistantUsed = false
                 focusedLetterBlockID = nil
                 resignLetterKeyboard()

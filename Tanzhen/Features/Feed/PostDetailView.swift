@@ -728,6 +728,10 @@ struct PostDetailView: View {
     private func deletePost() async {
         do {
             try await API.shared.deletePost(id: postId)
+            // 广播给广场/记录列表即时移除，返回时不再看见已删除的片刻。
+            NotificationCenter.default.post(
+                name: .tanzhenPostDeleted, object: nil, userInfo: ["postId": postId]
+            )
             if let ownerID = session.me?.id {
                 await ContentSnapshotStore.shared.removePost(ownerID: ownerID, postID: postId)
                 await ContentSnapshotStore.shared.removePostDetail(ownerID: ownerID, postID: postId)

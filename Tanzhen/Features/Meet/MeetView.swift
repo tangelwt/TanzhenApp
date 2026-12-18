@@ -106,6 +106,11 @@ struct MeetView: View {
             pendingIntent = ""
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in currentDay = Date() }
+        .onReceive(NotificationCenter.default.publisher(for: .tanzhenPostDeleted)) { note in
+            if let postID = note.userInfo?["postId"] as? Int {
+                vm.removeDeletedPost(id: postID)
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { currentDay = Date() }
         }
@@ -1229,6 +1234,7 @@ private final class EncounterVM: ObservableObject {
             // 让删除前已经发出的刷新结果失效，避免旧响应把刚删除的片刻放回来。
             loadGeneration += 1
             loading = false
+            posts.removeAll { $0.id == post.id }
             ownPosts.removeAll { $0.id == post.id }
             companionPosts.removeAll { $0.id == post.id }
             ownPostsError = nil
@@ -1236,6 +1242,14 @@ private final class EncounterVM: ObservableObject {
         } catch {
             ownPostsError = error.localizedDescription
         }
+    }
+
+    /// 详情页删除成功广播：三个列表一并移除，并让在途刷新失效。
+    func removeDeletedPost(id: Int) {
+        loadGeneration += 1
+        posts.removeAll { $0.id == id }
+        ownPosts.removeAll { $0.id == id }
+        companionPosts.removeAll { $0.id == id }
     }
 }
 
