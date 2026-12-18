@@ -75,7 +75,13 @@ struct ChatView: View {
     @State private var savedPhotoRevision = 0
     @State private var actionError: String?
     @FocusState private var composerFocused: Bool
-    @FocusState private var letterBlockFocused: UUID?
+    /// 慢信文字段的焦点标记只能用普通 @State，绝不能用 @FocusState：
+    /// 编辑器是 UIViewRepresentable、没有 .focused() 视图与之对应，
+    /// SwiftUI 焦点系统在每次 body 更新（如打出第一个拼音字母触发
+    /// 文本绑定变化）时会判定焦点无处安放，收回 UITextView 的
+    /// first responder，键盘当场降下。焦点完全由 LetterTextEditor
+    /// 手动 become/resignFirstResponder 管理。
+    @State private var letterBlockFocused: UUID?
 
     init(profile: PublicProfile, focusComposerOnAppear: Bool = false, initialDraft: String = "") {
         self.profile = profile
@@ -2931,7 +2937,10 @@ private struct LetterTextEditor: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
-        if view.text != text {
+        // 拼音组字（markedText）期间绝不回写 view.text：组字内容尚未
+        // 同步进绑定，view.text 与 text 必然不等，回写会打断组字甚至
+        // 让键盘降下。等组字落字、绑定同步后再走外部改文逻辑。
+        if view.markedTextRange == nil, view.text != text {
             // 外部改文（如 AI 润色填入）时保留光标位置，不跳到最前面。
             let selection = view.selectedRange
             view.text = text
@@ -2941,7 +2950,10 @@ private struct LetterTextEditor: UIViewRepresentable {
         context.coordinator.placeholderLabel?.text = placeholder
         context.coordinator.placeholderLabel?.isHidden = !text.isEmpty
         if isFocused, !view.isFirstResponder {
-            DispatchQueue.main.async { view.becomeFirstResponder() }
+            DispatchQueue.main.async {
+                // 执行时再核对一次，避免已主动收键盘后又被异步聚焦弹回。
+                if context.coordinator.parent.isFocused { view.becomeFirstResponder() }
+            }
         } else if !isFocused, view.isFirstResponder {
             view.resignFirstResponder()
         }
@@ -2971,6 +2983,18 @@ private struct LetterTextEditor: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             placeholderLabel?.isHidden = !(textView.text ?? "").isEmpty
+            // 拼音组字期间不同步绑定：每敲一个字母就改 @State 会触发
+            // SwiftUI 整页重渲染与草稿自动保存，组字被打断、键盘降下。
+            // 落字（markedText 清空）时本方法会再被调用，那时一次同步。
+            guard textView.markedTextRange == nil else { return }
+            if parent.text != textView.text {
+                parent.text = textView.text
+            }
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) {
+            // 组字中途失焦（如点润色/语音）时把已组内容补同步进绑定，
+            // 不让草稿丢字。
             if parent.text != textView.text {
                 parent.text = textView.text
             }
