@@ -21,7 +21,7 @@ struct CompanionView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: Theme.S.md) {
+            VStack(spacing: 0) {
                 HStack(alignment: .center) {
                     SlowPageTitle(title: "同频")
                     Spacer(minLength: Theme.S.sm)
@@ -35,8 +35,11 @@ struct CompanionView: View {
                 }
                 .frame(minHeight: 59)
                 .padding(.horizontal, Theme.S.screenH)
+                // 与慢信一致：标题行下留 6，联系人行与慢信轮播图上沿对齐。
+                .padding(.bottom, 6)
                 sectionPicker
                     .padding(.horizontal, Theme.S.screenH)
+                    .padding(.bottom, Theme.S.md)
 
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
