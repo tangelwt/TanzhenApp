@@ -32,6 +32,32 @@ struct AssistantPolishResult: Decodable, Equatable {
     }
 }
 
+/// 后台横幅配置（同频 / 慢信）：运营在服务器端更换图片与文案，
+/// 节日时统一换、过期自动恢复。服务端只返回当前生效的配置，
+/// 客户端再按时间窗核对一遍缓存，过期缓存不显示。
+struct RemoteBanner: Codable, Equatable {
+    let imageUrl: String?
+    let title: String?
+    let subtitle: String?
+    let startsAt: String?
+    let endsAt: String?
+
+    func isActive(now: Date = Date()) -> Bool {
+        let formatter = ISO8601DateFormatter()
+        if let startsAt, let start = formatter.date(from: startsAt), now < start { return false }
+        if let endsAt, let end = formatter.date(from: endsAt), now > end { return false }
+        return true
+    }
+}
+
+struct BannersResponse: Codable, Equatable {
+    struct Banners: Codable, Equatable {
+        let companion: RemoteBanner?
+        let messages: RemoteBanner?
+    }
+    let banners: Banners
+}
+
 /// 待上传的片刻视频（已压缩为 MP4）。
 struct PostVideoUpload {
     let fileURL: URL
@@ -858,6 +884,16 @@ actor API {
     /// 其他未互相拉黑成员的全部公开片刻；是否同频不影响可见性。
     func encounters() async throws -> [Post] {
         try await request("/api/encounters", as: PostList.self).posts
+    }
+
+    /// 后台横幅配置：公开只读，游客也可读，不带凭证。
+    func banners() async throws -> BannersResponse.Banners {
+        try await request("/api/banners", authorized: false, as: BannersResponse.self).banners
+    }
+
+    func bannerImage(path: String) async throws -> Data {
+        guard path.hasPrefix("/api/banners/image/") else { throw APIError.network }
+        return try await raw(path, authorized: false)
     }
 
     func dailyQuestion() async throws -> DailyQuestion? {

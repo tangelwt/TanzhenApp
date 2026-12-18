@@ -27,7 +27,8 @@ struct MessagesView: View {
                     }
                     .frame(minHeight: 59)
                     .padding(.bottom, 6)
-                    WatercolorBanner(
+                    ConfigurableWatercolorBanner(
+                        placement: .messages,
                         artwork: "WatercolorEmptyLetters",
                         title: "准备好时\n再回就好。"
                     )

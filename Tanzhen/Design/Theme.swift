@@ -444,16 +444,33 @@ struct WatercolorBanner: View {
     let artwork: String
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
+    /// 后台横幅覆盖：有值时用后台图与文案，没有就用内置水彩与原文案。
+    var remoteImage: UIImage? = nil
+    var remoteTitle: String? = nil
+    var remoteSubtitle: String? = nil
+    var useRemoteText = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drifting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(.title2, design: .serif, weight: Theme.F.usesLatinFonts ? .semibold : .medium))
-                .foregroundStyle(Color(hex: 0x443222))
-                .fixedSize(horizontal: false, vertical: true)
-            if let subtitle {
+            Group {
+                if useRemoteText, let remoteTitle, !remoteTitle.isEmpty {
+                    Text(verbatim: remoteTitle)
+                } else {
+                    Text(title)
+                }
+            }
+            .font(.system(.title2, design: .serif, weight: Theme.F.usesLatinFonts ? .semibold : .medium))
+            .foregroundStyle(Color(hex: 0x443222))
+            .fixedSize(horizontal: false, vertical: true)
+            if useRemoteText {
+                if let remoteSubtitle, !remoteSubtitle.isEmpty {
+                    Text(verbatim: remoteSubtitle)
+                        .font(Theme.F.caption)
+                        .foregroundStyle(Color(hex: 0x665F56))
+                }
+            } else if let subtitle {
                 Text(subtitle)
                     .font(Theme.F.caption)
                     .foregroundStyle(Color(hex: 0x665F56))
@@ -464,8 +481,13 @@ struct WatercolorBanner: View {
         .frame(maxWidth: .infinity, minHeight: 143, alignment: .topLeading)
         .background {
             GeometryReader { proxy in
-                Image(artwork)
-                    .resizable()
+                Group {
+                    if let remoteImage {
+                        Image(uiImage: remoteImage).resizable()
+                    } else {
+                        Image(artwork).resizable()
+                    }
+                }
                     .scaledToFill()
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .scaleEffect(drifting && !reduceMotion ? 1.06 : 1.0)
@@ -489,6 +511,98 @@ struct WatercolorBanner: View {
                 drifting = true
             }
         }
+    }
+}
+
+/// 后台可更换横幅：同频 / 慢信共用。打开时拉 /api/banners，
+/// 有生效配置用后台图+文案，没有/拉不到/过期用内置水彩兜底。
+/// 上次配置与图片缓存在本机，避免每次打开先闪一下旧图。
+enum BannerPlacement: String {
+    case companion
+    case messages
+}
+
+@MainActor
+final class BannerConfigStore: ObservableObject {
+    static let shared = BannerConfigStore()
+
+    @Published private(set) var banners: BannersResponse.Banners?
+    @Published private(set) var images: [String: UIImage] = [:]
+    private var lastLoadAt: Date?
+
+    private var cacheKey: String { TanzhenEnvironment.localName("remoteBanners.v1") }
+    private var imageDirectory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("TanzhenBanners", isDirectory: true)
+    }
+
+    private init() {
+        if let data = TanzhenEnvironment.defaults.data(forKey: cacheKey),
+           let cached = try? JSONDecoder().decode(BannersResponse.Banners.self, from: data) {
+            banners = cached
+            for banner in [cached.companion, cached.messages] {
+                if let banner, banner.isActive(), let path = banner.imageUrl,
+                   let image = cachedImage(for: path) {
+                    images[path] = image
+                }
+            }
+        }
+    }
+
+    func activeBanner(for placement: BannerPlacement) -> RemoteBanner? {
+        let banner = placement == .companion ? banners?.companion : banners?.messages
+        guard let banner, banner.isActive() else { return nil }
+        return banner
+    }
+
+    func load() async {
+        // 每次进页面都可刷新，但 5 分钟内不重复拉，避免频繁请求。
+        if let lastLoadAt, Date().timeIntervalSince(lastLoadAt) < 300 { return }
+        lastLoadAt = Date()
+        guard let fetched = try? await API.shared.banners() else { return }
+        banners = fetched
+        if let data = try? JSONEncoder().encode(fetched) {
+            TanzhenEnvironment.defaults.set(data, forKey: cacheKey)
+        }
+        for banner in [fetched.companion, fetched.messages] {
+            guard let banner, let path = banner.imageUrl, images[path] == nil else { continue }
+            if let cached = cachedImage(for: path) {
+                images[path] = cached
+            } else if let data = try? await API.shared.bannerImage(path: path),
+                      let image = UIImage(data: data) {
+                images[path] = image
+                try? FileManager.default.createDirectory(at: imageDirectory, withIntermediateDirectories: true)
+                try? data.write(to: imageDirectory.appendingPathComponent((path as NSString).lastPathComponent))
+            }
+        }
+    }
+
+    private func cachedImage(for path: String) -> UIImage? {
+        let file = imageDirectory.appendingPathComponent((path as NSString).lastPathComponent)
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return UIImage(data: data)
+    }
+}
+
+struct ConfigurableWatercolorBanner: View {
+    let placement: BannerPlacement
+    let artwork: String
+    let title: LocalizedStringKey
+    var subtitle: LocalizedStringKey?
+    @ObservedObject private var store = BannerConfigStore.shared
+
+    var body: some View {
+        let remote = store.activeBanner(for: placement)
+        WatercolorBanner(
+            artwork: artwork,
+            title: title,
+            subtitle: subtitle,
+            remoteImage: remote?.imageUrl.flatMap { store.images[$0] },
+            remoteTitle: remote?.title,
+            remoteSubtitle: remote?.subtitle,
+            useRemoteText: remote != nil
+        )
+        .task { await store.load() }
     }
 }
 

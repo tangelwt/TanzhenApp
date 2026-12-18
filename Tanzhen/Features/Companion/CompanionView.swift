@@ -133,7 +133,8 @@ struct CompanionView: View {
         Button {
             section = .invitations
         } label: {
-            WatercolorBanner(
+            ConfigurableWatercolorBanner(
+                placement: .companion,
                 artwork: "WatercolorFriends",
                 title: "邀请",
                 subtitle: "收到的和发出的，都在这里 ›"
