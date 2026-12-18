@@ -29,8 +29,13 @@ struct RecordsView: View {
             await vm.load(ownerID: ownerID)
         }
         .onReceive(NotificationCenter.default.publisher(for: .tanzhenPostDeleted)) { note in
-            if let postID = note.userInfo?["postId"] as? Int {
+            if let postID = TanzhenDeletionBroadcast.postID(from: note.userInfo) {
                 vm.removeDeletedPost(id: postID)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .tanzhenResponseDeleted)) { note in
+            if let deletion = TanzhenDeletionBroadcast.responseDeletion(from: note.userInfo) {
+                vm.removeDeletedResponse(postID: deletion.postID, responseID: deletion.responseID)
             }
         }
     }
@@ -275,13 +280,12 @@ final class RecordsVM: ObservableObject {
     }
 
     func delete(_ post: Post, ownerID: Int) async {
+        guard post.userId == ownerID else { return }
         do {
             try await API.shared.deletePost(id: post.id)
+            // 统一广播：本列表、广场/好友空间、个人空间即时一致。
+            TanzhenDeletionBroadcast.postDeleted(postID: post.id)
             guard activeOwnerID == ownerID else { return }
-            // 让删除前已经发出的刷新结果失效，避免旧响应把刚删除的片刻放回来。
-            loadGeneration += 1
-            loading = false
-            posts.removeAll { $0.id == post.id }
             error = nil
             await ContentSnapshotStore.shared.removePost(ownerID: ownerID, postID: post.id)
         } catch {
@@ -289,11 +293,22 @@ final class RecordsVM: ObservableObject {
         }
     }
 
-    /// 详情页删除成功广播：即时移除，并让在途刷新失效。
+    /// 删除成功广播：即时移除，并让在途刷新失效。
+    /// 必须同时复位 loading，否则撞上刷新会永久转圈。
     func removeDeletedPost(id: Int) {
         loadGeneration += 1
         loading = false
-        posts.removeAll { $0.id == id }
+        posts = posts.removingPost(id: id)
+        if let ownerID = activeOwnerID {
+            Task { await ContentSnapshotStore.shared.removePost(ownerID: ownerID, postID: id) }
+        }
+    }
+
+    /// 删回应广播：计数与预览即时更新，在途刷新失效并复位 loading。
+    func removeDeletedResponse(postID: Int, responseID: Int) {
+        loadGeneration += 1
+        loading = false
+        posts = posts.removingResponse(postID: postID, responseID: responseID)
     }
 
     func updateVisibility(_ post: Post, to visibility: Visibility, ownerID: Int, guestVisible: Bool? = nil) async {

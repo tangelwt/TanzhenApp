@@ -97,6 +97,12 @@ struct MessagesView: View {
             guard peerID != nil else { return }
             Task { await consumePendingChatRoute() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .tanzhenChatMessageDeleted)) { note in
+            // 删消息/删单图/焚毁后预览即时更新，不等下次进信息页。
+            guard let deletion = TanzhenDeletionBroadcast.chatMessageDeletion(from: note.userInfo),
+                  deletion.ownerID == session.me?.id else { return }
+            Task { await vm.refreshPreview(ownerID: deletion.ownerID, peerID: deletion.peerID) }
+        }
     }
 
     private func explainForLegacyUserIfOnMessagesTab() {
@@ -303,6 +309,20 @@ private final class MessagesVM: ObservableObject {
         guard isCurrent(generation, ownerID: ownerID, expectedToken: expectedToken) else { return }
         // 本地成功读到“空列表”也是有效状态；后台同步失败不能把它改成错误页。
         error = hasLoadedLocal ? nil : networkError
+    }
+
+    /// 只刷新一个会话的预览（删消息广播）：重读本机最后一条并重排。
+    /// 让在途全量加载失效并复位 loading，旧 publish 不许把已删
+    /// 消息的预览写回来，也不永久转圈；资料部分下次 reload 补齐。
+    func refreshPreview(ownerID: Int, peerID: Int) async {
+        guard activeOwnerID == ownerID else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
+        loading = false
+        let lastMessages = (try? await ChatLocalStore.shared.lastMessages(ownerID: ownerID)) ?? [:]
+        guard generation == loadGeneration, activeOwnerID == ownerID else { return }
+        conversations = conversations.updatingLastMessage(lastMessages[peerID], forPeerID: peerID)
+        hasLoadedLocal = true
     }
 
     private func publish(

@@ -107,8 +107,13 @@ struct MeetView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in currentDay = Date() }
         .onReceive(NotificationCenter.default.publisher(for: .tanzhenPostDeleted)) { note in
-            if let postID = note.userInfo?["postId"] as? Int {
+            if let postID = TanzhenDeletionBroadcast.postID(from: note.userInfo) {
                 vm.removeDeletedPost(id: postID)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .tanzhenResponseDeleted)) { note in
+            if let deletion = TanzhenDeletionBroadcast.responseDeletion(from: note.userInfo) {
+                vm.removeDeletedResponse(postID: deletion.postID, responseID: deletion.responseID)
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -1227,16 +1232,13 @@ private final class EncounterVM: ObservableObject {
     }
 
     func deleteOwnPost(_ post: Post) async {
-        guard let ownerID = activeOwnerID else { return }
+        guard let ownerID = activeOwnerID, post.userId == ownerID else { return }
         do {
             try await API.shared.deletePost(id: post.id)
+            // 统一广播：本页三列表、记录、个人空间即时一致。
+            // 广播会同步回到 removeDeletedPost（含 loading 复位）。
+            TanzhenDeletionBroadcast.postDeleted(postID: post.id)
             guard activeOwnerID == ownerID else { return }
-            // 让删除前已经发出的刷新结果失效，避免旧响应把刚删除的片刻放回来。
-            loadGeneration += 1
-            loading = false
-            posts.removeAll { $0.id == post.id }
-            ownPosts.removeAll { $0.id == post.id }
-            companionPosts.removeAll { $0.id == post.id }
             ownPostsError = nil
             await ContentSnapshotStore.shared.removePost(ownerID: ownerID, postID: post.id)
         } catch {
@@ -1244,12 +1246,28 @@ private final class EncounterVM: ObservableObject {
         }
     }
 
-    /// 详情页删除成功广播：三个列表一并移除，并让在途刷新失效。
+    /// 删除成功广播：三个列表一并移除，并让在途刷新失效。
+    /// 必须同时复位 loading：在途 load 的 defer 因 generation 已变
+    /// 不再复位，漏了这里删片刻撞上刷新会永久转圈。
     func removeDeletedPost(id: Int) {
         loadGeneration += 1
-        posts.removeAll { $0.id == id }
-        ownPosts.removeAll { $0.id == id }
-        companionPosts.removeAll { $0.id == id }
+        loading = false
+        posts = posts.removingPost(id: id)
+        ownPosts = ownPosts.removingPost(id: id)
+        companionPosts = companionPosts.removingPost(id: id)
+        if let ownerID = activeOwnerID {
+            Task { await ContentSnapshotStore.shared.removePost(ownerID: ownerID, postID: id) }
+        }
+    }
+
+    /// 删回应广播：卡片预览评论与回应计数即时更新；
+    /// 同样让在途刷新失效并复位 loading，旧响应不许把回应放回来。
+    func removeDeletedResponse(postID: Int, responseID: Int) {
+        loadGeneration += 1
+        loading = false
+        posts = posts.removingResponse(postID: postID, responseID: responseID)
+        ownPosts = ownPosts.removingResponse(postID: postID, responseID: responseID)
+        companionPosts = companionPosts.removingResponse(postID: postID, responseID: responseID)
     }
 }
 

@@ -54,6 +54,31 @@ struct PublicMomentsView: View {
         .navigationTitle(L10n.format("%@的片刻", displayName))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(session.me?.id ?? 0):\(publicID)") { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: .tanzhenPostDeleted)) { note in
+            guard let postID = TanzhenDeletionBroadcast.postID(from: note.userInfo) else { return }
+            // 在途刷新失效并复位 loading，删片刻撞上刷新不永久转圈。
+            loadGeneration += 1
+            loading = false
+            guard let moments else { return }
+            self.moments = PublicMoments(
+                profile: moments.profile,
+                posts: moments.posts.removingPost(id: postID),
+                access: moments.access
+            )
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .tanzhenResponseDeleted)) { note in
+            guard let deletion = TanzhenDeletionBroadcast.responseDeletion(from: note.userInfo) else { return }
+            loadGeneration += 1
+            loading = false
+            guard let moments else { return }
+            self.moments = PublicMoments(
+                profile: moments.profile,
+                posts: moments.posts.removingResponse(
+                    postID: deletion.postID, responseID: deletion.responseID
+                ),
+                access: moments.access
+            )
+        }
     }
 
     private func header(_ profile: PublicProfile) -> some View {

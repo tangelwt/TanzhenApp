@@ -105,6 +105,12 @@ struct ChatView: View {
     /// 寄出全程（含落字等待）的防重入标志：连点只寄一份，
     /// 成功/失败后在 defer 中释放。按钮转圈与禁用都看它。
     @State private var isSendingComposer = false
+    /// 聊天页是否真正出现在眼前（onAppear/onDisappear）。
+    /// 切页签/被推入的页面盖住时为 false，后台同步不许标已读。
+    @State private var chatAppeared = false
+    /// 这个聊天页打开时绑定的账号：中途换账号直接退出本页，
+    /// 旧账号的草稿/待发图片绝不以新账号身份发出。
+    @State private var chatOwnerID: Int?
     /// 当前是否正在编辑（键盘弹起），由编辑器 begin/end editing 回报，
     /// 只用于删媒体后决定是否恢复焦点，不参与收键盘。
     @State private var isLetterEditing = false
@@ -123,6 +129,38 @@ struct ChatView: View {
     /// 避免相册/相机等呈现逻辑因宿主不同而失效。
     private var composerVisible: Bool {
         showLetterComposer
+    }
+
+    /// 聊天流是否正被自己打开的信纸/sheet/全屏页/弹窗盖住。
+    /// sheet 盖住时 SwiftUI 不发 onDisappear，必须逐项算；
+    /// 切页签与导航推入则靠 chatAppeared。
+    private var chatIsCovered: Bool {
+        composerVisible
+            || fullScreenImage != nil
+            || readerFullScreenImage != nil
+            || readingBurnMessage != nil
+            || forwardingMessage != nil
+            || showPhotoLibrary
+            || showCamera
+            || showVoiceRecorder
+            || showAssistant
+            || showConnectionGuide
+            || showBoundaryMessagePicker
+            || showBoundaryMessageComposer
+            || showEndConfirm
+            || showBlockConfirm
+            || messagePendingDeletion != nil
+            || messagePendingReport != nil
+            || actionError != nil
+    }
+
+    /// 只有真正看得见聊天流时才标已读，见 ChatReadVisibility。
+    private var chatIsVisible: Bool {
+        ChatReadVisibility.shouldMarkRead(
+            appeared: chatAppeared,
+            sceneActive: scenePhase == .active,
+            covered: chatIsCovered
+        )
     }
 
     var body: some View {
@@ -160,15 +198,38 @@ struct ChatView: View {
             }
         }
         .onChange(of: vm.messages) { _, messages in
-            // 正在看这个会话：本机未读清零（只记本机，不回执对方）。
-            AppBadgeCenter.shared.markRead(peerID: profile.id, messages: messages)
+            if chatIsVisible {
+                // 正在看这个会话：本机未读清零（只记本机，不回执对方）。
+                AppBadgeCenter.shared.markRead(peerID: profile.id, messages: messages)
+            } else {
+                // 看不见时后台同步到的新消息保留未读：只重算红点，
+                // 水位不动，回到可见才标已读。
+                Task { await AppBadgeCenter.shared.refreshUnread() }
+            }
         }
+        .onChange(of: chatIsVisible) { _, visible in
+            // 回到可见（切回页签/盖住的页面关闭/回到前台）才标已读。
+            if visible {
+                AppBadgeCenter.shared.markRead(peerID: profile.id, messages: vm.messages)
+            }
+        }
+        .onAppear { chatAppeared = true }
+        .onDisappear { chatAppeared = false }
         .onChange(of: session.me?.id) { _, ownerID in
+            if let chatOwnerID, ownerID != chatOwnerID {
+                // 换账号/退出：本页草稿与待发内容属于旧账号，直接退出，
+                // 不让它在新账号下继续编辑或发出。已入队的投递由
+                // ChatDeliveryBinding 取消并在原账号标记失败。
+                dismiss()
+                return
+            }
+            if chatOwnerID == nil { chatOwnerID = ownerID }
             // 账号信息晚到时补一次草稿恢复，恢复前不保存。
             if let ownerID { restoreLetterDraft(ownerID: ownerID) }
         }
         .task {
             guard let ownerID = session.me?.id else { return }
+            if chatOwnerID == nil { chatOwnerID = ownerID }
             restoreLetterDraft(ownerID: ownerID)
             await vm.load(ownerID: ownerID)
         }
@@ -506,7 +567,11 @@ struct ChatView: View {
             .onAppear {
                 // 进来、以及从信纸 compose 返回（列表重新出现）都落到最下面。
                 scrollToBottom(false)
-                AppBadgeCenter.shared.markRead(peerID: profile.id, messages: vm.messages)
+                // 列表出现不等于用户看得见（可能正被盖住/不在前台）：
+                // 标已读统一走可见门，回到可见时 onChange 会补标。
+                if chatIsVisible {
+                    AppBadgeCenter.shared.markRead(peerID: profile.id, messages: vm.messages)
+                }
             }
             .onChange(of: GentleStatusMessage.latestVisibleMessageID(in: vm.messages)) { _, id in
                 // 新消息到（含自己刚发的）：滚到底。
@@ -1595,7 +1660,7 @@ struct ChatView: View {
                                     UIPasteboard.general.string = text
                                 }
                             }
-                            if !message.isBurnAfterRead, message.deliveryState != .sending {
+                            if message.canForward {
                                 Button("转发", systemImage: "arrowshape.turn.up.right") {
                                     forwardingMessage = message
                                 }
@@ -1605,7 +1670,7 @@ struct ChatView: View {
                                     messagePendingReport = message
                                 }
                             }
-                            if message.deliveryState != .sending {
+                            if message.canDeleteLocally {
                                 Button("删除", systemImage: "trash", role: .destructive) {
                                     messagePendingDeletion = message
                                 }
@@ -2379,13 +2444,16 @@ struct ChatView: View {
             if letterDraftBurnIntent && !letterBurnAfterRead {
                 letterBurnAfterRead = true
             }
+            let sendingOwnerID = session.me?.id
             if await vm.sendLetter(letterBlocks, burnAfterRead: letterBurnAfterRead) {
-                // 寄出成功清草稿（含阅后即焚草稿的本地副本）。
+                // 寄出成功清草稿（含阅后即焚草稿的本地副本）；
+                // 只清发送账号的草稿，期间换了账号不误清新账号的。
                 letterDraftSuppressed = true
                 letterDraftSaveTask?.cancel()
-                if let ownerID = session.me?.id {
-                    LetterDraftStore.clear(ownerID: ownerID, peerID: profile.id)
+                if let sendingOwnerID {
+                    LetterDraftStore.clear(ownerID: sendingOwnerID, peerID: profile.id)
                 }
+                guard session.me?.id == sendingOwnerID else { return }
                 letterBlocks = [LetterDraftBlock(text: "")]
                 letterBurnAfterRead = false
                 letterDraftBurnIntent = false
@@ -2402,7 +2470,8 @@ struct ChatView: View {
             await sendPendingImages()
             return
         }
-        if await vm.send(draft) {
+        let sendingOwnerID = session.me?.id
+        if await vm.send(draft), session.me?.id == sendingOwnerID {
             draft = ""
             // 直来直往聊天：发完保留键盘、滚到最下面最新消息。
             scrollToBottomToken += 1
@@ -2432,7 +2501,9 @@ struct ChatView: View {
 
     private func sendPendingImages() async {
         guard !pendingImages.isEmpty else { return }
-        if await vm.sendImages(pendingImages, clientID: imageDraftIdentity.string) {
+        let sendingOwnerID = session.me?.id
+        if await vm.sendImages(pendingImages, clientID: imageDraftIdentity.string),
+           session.me?.id == sendingOwnerID {
             pendingImages = []
             selectedPhotoItems = []
             imageDraftIdentity.reset()
@@ -2442,20 +2513,28 @@ struct ChatView: View {
 
     /// 普通慢信图片查看器：分享/收藏（存本地副本进收藏的片刻）/删单图；
     /// 阅后即焚不走这里（readerFullScreenImage 无动作）。
+    /// 与长按菜单同一禁令：发送中不可转发/收藏/删除。判断看 vm 里的
+    /// 当前消息而不是打开查看器时的快照——投递完成附件 id 已换、
+    /// 或消息已被删时，旧查看器只看图、不给动作；点动作时再核对一次。
     @ViewBuilder
     private func chatImageViewer(_ item: ChatFullScreenImage) -> some View {
-        if let message = item.message, let attachmentID = item.attachmentID,
-           !message.isBurnAfterRead, let ownerID = session.me?.id {
+        if let snapshot = item.message, let attachmentID = item.attachmentID,
+           let ownerID = session.me?.id,
+           let current = vm.messages.first(where: { $0.id == snapshot.id }),
+           current.imageViewerActionsAllowed(attachmentID: attachmentID) {
             let key = "chat-\(ownerID)-\(profile.id)-\(attachmentID)"
             FullScreenChatImageView(
                 image: item.image,
                 onShare: {
+                    guard let latest = vm.messages.first(where: { $0.id == snapshot.id }),
+                          latest.imageViewerActionsAllowed(attachmentID: attachmentID)
+                    else { return }
                     pendingImageForward = ChatMessage(
                         id: UUID().uuidString,
-                        senderId: message.senderId,
-                        recipientId: message.recipientId,
+                        senderId: latest.senderId,
+                        recipientId: latest.recipientId,
                         content: "",
-                        createdAt: message.createdAt,
+                        createdAt: latest.createdAt,
                         kindRaw: ChatMessageKind.image.rawValue,
                         images: [ChatImageAttachment(id: attachmentID)],
                         voice: nil
@@ -2467,6 +2546,9 @@ struct ChatView: View {
                     return SavedPhotosStore.isSaved(key: key, ownerID: ownerID)
                 }(),
                 onToggleFavorite: {
+                    guard let latest = vm.messages.first(where: { $0.id == snapshot.id }),
+                          latest.imageViewerActionsAllowed(attachmentID: attachmentID)
+                    else { return }
                     if let data = item.image.jpegData(compressionQuality: 0.9) {
                         SavedPhotosStore.toggle(key: key, imageData: data, ownerID: ownerID)
                         savedPhotoRevision += 1
@@ -2475,7 +2557,9 @@ struct ChatView: View {
                 onDelete: {
                     Task {
                         do {
-                            try await vm.removeImage(message, attachmentID: attachmentID)
+                            guard let latest = vm.messages.first(where: { $0.id == snapshot.id })
+                            else { return }
+                            try await vm.removeImage(latest, attachmentID: attachmentID)
                         } catch {
                             actionError = error.localizedDescription
                         }
@@ -2519,6 +2603,9 @@ struct ChatView: View {
             if let ownerID = session.me?.id {
                 LetterDraftStore.clear(ownerID: ownerID, peerID: profile.id)
                 await ChatLocalStore.shared.removeConversation(ownerID: ownerID, peerID: profile.id)
+                TanzhenDeletionBroadcast.chatMessageDeleted(
+                    ownerID: ownerID, peerID: profile.id, messageID: ""
+                )
                 await ContentSnapshotStore.shared.removeUser(
                     ownerID: ownerID,
                     userID: profile.id,
@@ -2541,6 +2628,9 @@ struct ChatView: View {
             if let ownerID = session.me?.id {
                 LetterDraftStore.clear(ownerID: ownerID, peerID: profile.id)
                 await ChatLocalStore.shared.removeConversation(ownerID: ownerID, peerID: profile.id)
+                TanzhenDeletionBroadcast.chatMessageDeleted(
+                    ownerID: ownerID, peerID: profile.id, messageID: ""
+                )
             }
             await AppBadgeCenter.shared.refreshUnread()
             dismiss()
@@ -2895,9 +2985,9 @@ struct ForwardMessageSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if message.isBurnAfterRead {
-                    // 入口已禁用，这里兜底：阅后即焚信不能转发。
-                    Text("阅后即焚的信不能转发")
+                if !message.canForward {
+                    // 入口已禁用，这里兜底：阅后即焚与发送中的消息不能转发。
+                    Text(message.isBurnAfterRead ? "阅后即焚的信不能转发" : "正在发送，发送完成后再转发")
                         .font(Theme.F.body)
                         .foregroundStyle(Theme.C.textMuted)
                         .padding(Theme.S.xxl)
@@ -2994,7 +3084,7 @@ struct ForwardMessageSheet: View {
     }
 
     private func confirmForward(to profile: PublicProfile) {
-        guard !message.isBurnAfterRead, forwardingToID == nil else { return }
+        guard message.canForward, forwardingToID == nil else { return }
         guard let ownerID = forwardingOwnerID, let token = forwardingToken,
               isCurrentSession(ownerID: ownerID, token: token) else { return }
         guard !session.locallyBlockedUserIDs.contains(profile.id) else {
@@ -3418,6 +3508,9 @@ final class ChatVM: ObservableObject {
     private var isRefreshing = false
     private var loadGeneration = 0
     private var ownerID: Int?
+    /// 与 ownerID 成对观察到的登录令牌：入队投递时据此绑定发送账号。
+    /// 只在 load/refresh 拿到 (账号, 令牌) 时更新，投递途中不跟随新账号。
+    private var boundToken: String?
 
     init(profile: PublicProfile) {
         self.profile = profile
@@ -3438,6 +3531,7 @@ final class ChatVM: ObservableObject {
             hasLoadedLocal = false
         }
         self.ownerID = ownerID
+        boundToken = expectedToken
         isLoading = true
         try? await ChatLocalStore.shared.saveProfile(profile, ownerID: ownerID)
         error = nil
@@ -3492,7 +3586,19 @@ final class ChatVM: ObservableObject {
     /// 只在聊天页位于前台时调用；网络波动时保持现有对话，不显示催促式错误。
     func refresh(ownerID: Int) async {
         guard let expectedToken = TokenStore.token else { return }
-        self.ownerID = ownerID
+        if self.ownerID != ownerID {
+            // 账号已变：旧账号消息不许留在新账号的列表里。
+            // 在途投递不靠这里取消，它自己核对绑定令牌。
+            messages = []
+            hasLoadedLocal = false
+            self.ownerID = ownerID
+            boundToken = expectedToken
+        }
+        // 同一账号时不更新 boundToken：换号瞬间 session 账号可能还没
+        // 更新、令牌已是新账号的，把新令牌绑到旧账号上会让旧草稿
+        // 以新账号发出，同步也会把新账号消息存进旧账号目录。
+        // 令牌与绑定不一致就整轮跳过，重新打开会话 load 后恢复。
+        guard boundToken == expectedToken else { return }
         guard !isLoading, !isSending, !isRefreshing else { return }
         let generation = loadGeneration
         isRefreshing = true
@@ -3640,11 +3746,21 @@ final class ChatVM: ObservableObject {
     }
 
     func retry(_ message: ChatMessage) async {
-        await deliver(message.id)
+        // 重试重新绑定当前账号：只能重试自己账号的待投递消息，
+        // 换账号后旧账号的失败消息不许以新账号重试发出。
+        guard let binding = ChatDeliveryBinding.make(ownerID: ownerID, token: boundToken),
+              binding.owns(message),
+              binding.isStillCurrent(currentToken: TokenStore.token)
+        else { return }
+        await deliver(message.id, binding: binding)
     }
 
     func delete(_ message: ChatMessage) async throws {
         guard let ownerID else { return }
+        // 发送中不可删（与长按菜单/查看器同一禁令，兜底防竞态）。
+        guard message.canDeleteLocally else {
+            throw APIError.server("正在发送，发送完成后再删除。")
+        }
         // 收到的未焚毁焚毁信不能只删本机存根——服务端副本还在，
         // 下次同步会再出现；删除即焚毁（占位 + 服务端确认）。
         if message.isBurnAfterRead, !message.isBurnPlaceholder,
@@ -3656,11 +3772,20 @@ final class ChatVM: ObservableObject {
         }
         try await ChatLocalStore.shared.delete(message, ownerID: ownerID, peerID: profile.id)
         messages.removeAll { $0.id == message.id }
+        // 会话列表预览即时更新，不等下次进信息页重拉。
+        TanzhenDeletionBroadcast.chatMessageDeleted(
+            ownerID: ownerID, peerID: profile.id, messageID: message.id
+        )
     }
 
     /// 删慢信里的一张图片：只删该图，信里还有内容则保留信。
     func removeImage(_ message: ChatMessage, attachmentID: String) async throws {
         guard let ownerID else { return }
+        // 以当前消息为准核对发送中禁令，快照过期不算数。
+        let current = messages.first(where: { $0.id == message.id }) ?? message
+        guard current.imageViewerActionsAllowed(attachmentID: attachmentID) else {
+            throw APIError.server("正在发送，发送完成后再删除。")
+        }
         let updated = try await ChatLocalStore.shared.removeImage(
             messageID: message.id,
             attachmentID: attachmentID,
@@ -3677,6 +3802,10 @@ final class ChatVM: ObservableObject {
         } else {
             messages.removeAll { $0.id == message.id }
         }
+        // 删单图可能改变最后一条预览（如图片张数/整条没了），同步会话列表。
+        TanzhenDeletionBroadcast.chatMessageDeleted(
+            ownerID: ownerID, peerID: profile.id, messageID: message.id
+        )
     }
 
     /// 打开一封密封的阅后即焚信：从服务端领取列表里取正文，
@@ -3739,6 +3868,10 @@ final class ChatVM: ObservableObject {
                 attachmentIDs: result.removedAttachmentIDs
             )
             append(result.placeholder)
+            // 预览变灰烬占位文案，会话列表即时一致。
+            TanzhenDeletionBroadcast.chatMessageDeleted(
+                ownerID: ownerID, peerID: profile.id, messageID: message.id
+            )
         } catch {
             return false
         }
@@ -3755,8 +3888,25 @@ final class ChatVM: ObservableObject {
         messages.sort { $0.createdAt < $1.createdAt }
     }
 
+    /// 只在列表仍属于该账号时更新 UI：换账号后旧投递的成功/失败
+    /// 不许写进新账号的聊天列表（本机落盘仍按原账号，见 deliver）。
+    private func append(_ message: ChatMessage, ifOwner ownerID: Int) {
+        guard self.ownerID == ownerID else { return }
+        append(message)
+    }
+
     private func queue(_ message: ChatMessage, media: [String: Data] = [:]) async -> Bool {
-        guard let ownerID else { return false }
+        // 入队即绑定发送账号（账号 + 令牌成对）：令牌已变说明账号
+        // 状态变了，拒绝入队、草稿保留，绝不拿旧草稿配新令牌发。
+        guard let binding = ChatDeliveryBinding.make(ownerID: ownerID, token: boundToken),
+              binding.owns(message),
+              binding.isStillCurrent(currentToken: TokenStore.token)
+        else {
+            if ownerID != nil {
+                sendError = L10n.string("账号状态已变化，请重新打开会话再发送")
+            }
+            return false
+        }
         // 入队期间置寄出状态，按钮转圈/禁用与真实状态一致；
         // 投递在后台继续，不占用这个标志。
         isSending = true
@@ -3764,13 +3914,13 @@ final class ChatVM: ObservableObject {
         do {
             try await ChatLocalStore.shared.save(
                 message,
-                ownerID: ownerID,
+                ownerID: binding.ownerID,
                 peerID: profile.id,
                 media: media
             )
-            append(message)
+            append(message, ifOwner: binding.ownerID)
             sendError = nil
-            Task { [weak self] in await self?.deliver(message.id) }
+            Task { [weak self] in await self?.deliver(message.id, binding: binding) }
             return true
         } catch {
             sendError = error.localizedDescription
@@ -3778,25 +3928,43 @@ final class ChatVM: ObservableObject {
         }
     }
 
-    private func deliver(_ messageID: String) async {
-        guard let ownerID,
-              !deliveringMessageIDs.contains(messageID),
-              let original = messages.first(where: { $0.id == messageID }),
-              original.isPendingDelivery
-        else { return }
+    /// 投递全程绑定发送账号：每一步网络动作（每次上传、最终发送）
+    /// 前核对令牌仍是入队时的令牌。上传慢时中途换账号，下一步
+    /// 立即取消，消息在原账号下标记发送失败、已上传进度保留，
+    /// 切回原账号可重试；不留旧令牌按原账号继续发（退出后复活
+    /// 旧会话更糟）。已发出的那一步请求在发出时已带原令牌，
+    /// 它成功也只落盘到原账号，不进新账号列表。
+    private func deliver(_ messageID: String, binding: ChatDeliveryBinding) async {
+        guard !deliveringMessageIDs.contains(messageID) else { return }
+        let ownerID = binding.ownerID
+        // 列表可能已切到新账号：原消息从原账号本机存档里取。
+        var original = messages.first(where: { $0.id == messageID })
+        if original == nil {
+            original = try? await ChatLocalStore.shared.message(
+                id: messageID, ownerID: ownerID, peerID: profile.id
+            ) ?? nil
+        }
+        guard let original, original.isPendingDelivery, binding.owns(original) else { return }
 
         deliveringMessageIDs.insert(messageID)
         defer { deliveringMessageIDs.remove(messageID) }
 
+        func requireCurrentBinding() throws {
+            guard binding.isStillCurrent(currentToken: TokenStore.token),
+                  !Task.isCancelled
+            else { throw CancellationError() }
+        }
+
         var message = original.updatingDelivery(.sending, uploadIDs: original.uploadIDs)
         do {
             try await ChatLocalStore.shared.save(message, ownerID: ownerID, peerID: profile.id)
-            append(message)
+            append(message, ifOwner: ownerID)
 
             let sent: ChatMessage
             var localMedia: [String: Data] = [:]
             switch message.kind {
             case .text:
+                try requireCurrentBinding()
                 sent = try await API.shared.sendMessage(
                     to: profile.id,
                     content: message.content,
@@ -3812,20 +3980,22 @@ final class ChatVM: ObservableObject {
                     ))
                 }
                 var uploadIDs = message.uploadIDs ?? []
-                if uploadIDs.count != sourceData.count {
-                    uploadIDs = []
-                    for data in sourceData {
-                        uploadIDs.append(try await API.shared.uploadMessageMedia(
-                            to: profile.id,
-                            kind: .image,
-                            data: data,
-                            onProgress: { _ in }
-                        ))
-                    }
+                if uploadIDs.count > sourceData.count { uploadIDs = [] }
+                // 逐个上传、逐个落盘进度：中途换账号取消后，
+                // 已传的图在原账号重试时不用重传。
+                while uploadIDs.count < sourceData.count {
+                    try requireCurrentBinding()
+                    uploadIDs.append(try await API.shared.uploadMessageMedia(
+                        to: profile.id,
+                        kind: .image,
+                        data: sourceData[uploadIDs.count],
+                        onProgress: { _ in }
+                    ))
                     message = message.updatingDelivery(.sending, uploadIDs: uploadIDs)
                     try await ChatLocalStore.shared.save(message, ownerID: ownerID, peerID: profile.id)
-                    append(message)
+                    append(message, ifOwner: ownerID)
                 }
+                try requireCurrentBinding()
                 sent = try await API.shared.sendImageMessage(
                     to: profile.id,
                     imageIDs: uploadIDs,
@@ -3842,6 +4012,7 @@ final class ChatVM: ObservableObject {
                 )
                 var uploadIDs = message.uploadIDs ?? []
                 if uploadIDs.count != 1 {
+                    try requireCurrentBinding()
                     uploadIDs = [try await API.shared.uploadMessageMedia(
                         to: profile.id,
                         kind: .voice,
@@ -3851,8 +4022,9 @@ final class ChatVM: ObservableObject {
                     )]
                     message = message.updatingDelivery(.sending, uploadIDs: uploadIDs)
                     try await ChatLocalStore.shared.save(message, ownerID: ownerID, peerID: profile.id)
-                    append(message)
+                    append(message, ifOwner: ownerID)
                 }
+                try requireCurrentBinding()
                 sent = try await API.shared.sendVoiceMessage(
                     to: profile.id,
                     voiceID: uploadIDs[0],
@@ -3870,20 +4042,20 @@ final class ChatVM: ObservableObject {
                     ))
                 }
                 var uploadIDs = message.uploadIDs ?? []
-                if uploadIDs.count != mediaSegments.count {
-                    uploadIDs = []
-                    for (segment, data) in zip(mediaSegments, sourceData) {
-                        uploadIDs.append(try await API.shared.uploadMessageMedia(
-                            to: profile.id,
-                            kind: segment.isVoice ? .voice : .image,
-                            data: data,
-                            durationMs: segment.isVoice ? segment.durationMs : nil,
-                            onProgress: { _ in }
-                        ))
-                    }
+                if uploadIDs.count > mediaSegments.count { uploadIDs = [] }
+                while uploadIDs.count < mediaSegments.count {
+                    let segment = mediaSegments[uploadIDs.count]
+                    try requireCurrentBinding()
+                    uploadIDs.append(try await API.shared.uploadMessageMedia(
+                        to: profile.id,
+                        kind: segment.isVoice ? .voice : .image,
+                        data: sourceData[uploadIDs.count],
+                        durationMs: segment.isVoice ? segment.durationMs : nil,
+                        onProgress: { _ in }
+                    ))
                     message = message.updatingDelivery(.sending, uploadIDs: uploadIDs)
                     try await ChatLocalStore.shared.save(message, ownerID: ownerID, peerID: profile.id)
-                    append(message)
+                    append(message, ifOwner: ownerID)
                 }
                 var uploadIndex = 0
                 let uploadSegments = message.letterSegments.map { segment -> ChatLetterSegment in
@@ -3895,6 +4067,7 @@ final class ChatVM: ObservableObject {
                         durationMs: segment.durationMs
                     )
                 }
+                try requireCurrentBinding()
                 sent = try await API.shared.sendLetterMessage(
                     to: profile.id,
                     segments: uploadSegments,
@@ -3933,7 +4106,9 @@ final class ChatVM: ObservableObject {
                             peerID: profile.id
                         )
                     }
-                    messages.removeAll { $0.id == message.id }
+                    if self.ownerID == ownerID {
+                        messages.removeAll { $0.id == message.id }
+                    }
                 }
                 ChatImageLoader.evictCachedImages(
                     ownerID: ownerID,
@@ -3942,7 +4117,7 @@ final class ChatVM: ObservableObject {
                         + message.chatImages.map(\.id)
                         + message.letterSegments.compactMap(\.id)
                 )
-                append(result.placeholder)
+                append(result.placeholder, ifOwner: ownerID)
                 return
             }
 
@@ -3952,14 +4127,16 @@ final class ChatVM: ObservableObject {
                 peerID: profile.id,
                 media: localMedia
             )
-            append(sent)
+            append(sent, ifOwner: ownerID)
         } catch {
+            // 换账号取消也走这里：原账号下标记失败（含已上传进度），
+            // 切回原账号点重试即可；新账号列表不出现这条。
             let failed = message.updatingDelivery(
                 .failed,
                 uploadIDs: (error as? APIError)?.invalidatesMessageMediaDraft == true ? nil : message.uploadIDs
             )
             try? await ChatLocalStore.shared.save(failed, ownerID: ownerID, peerID: profile.id)
-            append(failed)
+            append(failed, ifOwner: ownerID)
         }
     }
 }
