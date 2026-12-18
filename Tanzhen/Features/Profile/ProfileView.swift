@@ -411,10 +411,8 @@ private struct CornerSettingsView: View {
     @State private var showFinalDeleteConfirm = false
     @State private var doc: DocKind?
     @State private var error: String?
-    @State private var showShareCopiedToast = false
     @State private var officialProfile: PublicProfile?
     @State private var loadingOfficial = false
-    @State private var shareToastTask: Task<Void, Never>?
     @AppStorage(MutedAuthorsStore.storageKey) private var mutedAuthors = Data()
 
     var body: some View {
@@ -433,9 +431,7 @@ private struct CornerSettingsView: View {
                 mutedCard
                 docsCard
                     .padding(.top, Theme.S.md)
-                shareCard
-                    .padding(.top, Theme.S.md)
-                feedbackCard
+                shareFeedbackCard
                     .padding(.top, Theme.S.md)
                 dangerCard
                     .padding(.top, Theme.S.md)
@@ -446,7 +442,6 @@ private struct CornerSettingsView: View {
         .tabBackdrop()
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
-        .shareCopiedToast(isPresented: showShareCopiedToast)
         .sheet(item: $doc) { DocView(kind: $0) }
         .navigationDestination(item: $officialProfile) { profile in
             ChatView(profile: profile, directComposer: true, initialDraft: L10n.string("新版用着顺手吗？哪里别扭，告诉我："))
@@ -536,8 +531,8 @@ private struct CornerSettingsView: View {
         .card(padding: 0)
     }
 
-    /// 分享探真：系统分享面板，或复制带文案的下载链接粘到别处。
-    private var shareCard: some View {
+    /// 分享探真与给探真提意见同一栏：系统分享面板 + 直达慢客厅写慢信。
+    private var shareFeedbackCard: some View {
         VStack(spacing: 0) {
             ShareLink(item: TanzhenShare.downloadURL) {
                 shareRow(icon: "square.and.arrow.up", title: L10n.string("分享探真"))
@@ -546,47 +541,6 @@ private struct CornerSettingsView: View {
 
             settingsDivider
 
-            CopyShareLinkButton(onCopied: flashShareCopiedToast) { copied in
-                shareRow(
-                    icon: copied ? "checkmark" : "doc.on.doc",
-                    title: L10n.string(copied ? "已复制分享链接" : "复制分享链接"),
-                    color: copied ? Theme.C.accent : Theme.C.text
-                )
-            }
-        }
-        .card(padding: 0)
-    }
-
-    private func shareRow(icon: String, title: String, color: Color = Theme.C.text) -> some View {
-        HStack(spacing: Theme.S.md) {
-            Image(systemName: icon)
-                .font(.system(size: 17))
-                .frame(width: 21)
-                .foregroundStyle(color)
-                .accessibilityHidden(true)
-            Text(title)
-                .font(Theme.F.body)
-                .foregroundStyle(color)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Theme.S.lg)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-
-    private func flashShareCopiedToast() {
-        shareToastTask?.cancel()
-        withAnimation { showShareCopiedToast = true }
-        shareToastTask = Task {
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            withAnimation { showShareCopiedToast = false }
-        }
-    }
-
-    /// 给探真提意见：直达给慢客厅写慢信（官方账号特殊通道，无需同频）。
-    private var feedbackCard: some View {
-        VStack(spacing: 0) {
             Button {
                 Task { await openFeedback() }
             } label: {
@@ -598,6 +552,24 @@ private struct CornerSettingsView: View {
         .card(padding: 0)
     }
 
+    private func shareRow(icon: String, title: String) -> some View {
+        HStack(spacing: Theme.S.md) {
+            Image(systemName: icon)
+                .font(.system(size: 17))
+                .frame(width: 21)
+                .foregroundStyle(Theme.C.text)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(Theme.F.body)
+                .foregroundStyle(Theme.C.text)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Theme.S.lg)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    /// 给探真提意见：直达给慢客厅写慢信（官方账号特殊通道，无需同频）。
     private func openFeedback() async {
         loadingOfficial = true
         defer { loadingOfficial = false }
