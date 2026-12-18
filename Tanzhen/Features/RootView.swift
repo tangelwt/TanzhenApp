@@ -135,7 +135,7 @@ struct MainTabView: View {
                 .tabItem { Label { Text("遇见") } icon: { tabIcon(selected: selectedTab == .meet, outline: "leaf", filled: "leaf.fill") } }
                 .tag(AppTab.meet)
 
-            CompanionView(invitationRouteToken: invitationRouteToken)
+            CompanionView(invitationRouteToken: invitationRouteToken, selectedTab: $selectedTab)
                 .tabItem { Label { Text("同频") } icon: { tabIcon(selected: selectedTab == .companions, outline: "person.2", filled: "person.2.fill") } }
                 .badge(badgeCenter.pendingInviteCount > 0
                     ? Text("\(badgeCenter.pendingInviteCount)") : Text?.none)
@@ -161,7 +161,7 @@ struct MainTabView: View {
         }
         .task(id: session.me?.id) {
             guard let ownerID = session.me?.id else { return }
-            PushManager.shared.registerIfEnabled()
+            PushManager.shared.registerIfEnabled(ownerID: ownerID)
             PushManager.shared.ensureBadgePermissionIfEnabled()
             await badgeCenter.activate(
                 ownerID: ownerID,
@@ -170,9 +170,33 @@ struct MainTabView: View {
             consumePushRoute()
         }
         .onChange(of: scenePhase) { _, phase in
-            // 回到前台刷新邀请/未读红点与角标（后台期间可能有新邀请/信息）。
-            guard phase == .active, session.me != nil else { return }
+            // 回到前台刷新邀请/未读红点与角标（后台期间可能有新邀请/信息），
+            // 列表随 refreshGeneration 同步重拉；顺带补登记推送 token。
+            guard phase == .active, let ownerID = session.me?.id else { return }
+            PushManager.shared.registerIfEnabled(ownerID: ownerID)
             Task {
+                await badgeCenter.refresh(blockedIDs: session.locallyBlockedUserIDs)
+            }
+        }
+        .onChange(of: selectedTab) { _, _ in
+            // 切页签也全量刷新：不依赖推送，进同频/信息看到的就是最新，
+            // 红点、邀请列表、信息列表同源同步。
+            guard session.me != nil else { return }
+            Task {
+                await badgeCenter.refresh(blockedIDs: session.locallyBlockedUserIDs)
+            }
+        }
+        .task(id: foregroundPollKey) {
+            // 前台轮询：用户关了系统通知权限时没有推送可依赖，
+            // 停在遇见页也要能靠红点知道有新邀请/新信息。
+            guard scenePhase == .active, session.me != nil else { return }
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(45))
+                } catch {
+                    return
+                }
+                guard scenePhase == .active, session.me != nil else { return }
                 await badgeCenter.refresh(blockedIDs: session.locallyBlockedUserIDs)
             }
         }
@@ -180,6 +204,10 @@ struct MainTabView: View {
             guard route != nil else { return }
             consumePushRoute()
         }
+    }
+
+    private var foregroundPollKey: String {
+        "\(session.me?.id ?? 0)-\(scenePhase == .active)"
     }
 
     private var explanationPresented: Binding<Bool> {

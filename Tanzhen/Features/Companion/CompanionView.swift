@@ -3,6 +3,7 @@ import SwiftUI
 struct CompanionView: View {
     /// 点邀请推送横幅时 RootView 递增此令牌，本页切到「邀请」分段。
     var invitationRouteToken: Int = 0
+    @Binding var selectedTab: AppTab
     private enum Section: CaseIterable, Hashable {
         case contacts
         case invitations
@@ -17,6 +18,7 @@ struct CompanionView: View {
 
     @EnvironmentObject private var session: Session
     @StateObject private var vm = CompanionVM()
+    @ObservedObject private var badgeCenter = AppBadgeCenter.shared
     @State private var section = Section.contacts
     @State private var showingAdd = false
     @State private var handledInvitationRouteToken = 0
@@ -89,6 +91,15 @@ struct CompanionView: View {
             }
         }
         .task(id: session.me?.id) { await reload() }
+        .onChange(of: selectedTab) { _, tab in
+            // 进入同频页重拉邀请/联系人，不依赖推送是否送达。
+            if tab == .companions { refresh() }
+        }
+        .onChange(of: badgeCenter.refreshGeneration) { _, _ in
+            // 红点全量刷新（前台推送/回前台/轮询/切页签）后列表同步重拉，
+            // 邀请列表与红点同源，不再一个新一个旧。
+            refresh()
+        }
         .onAppear { applyInvitationRoute() }
         .onChange(of: invitationRouteToken) { _, _ in applyInvitationRoute() }
         .onChange(of: visibleIncoming.count) { _, count in

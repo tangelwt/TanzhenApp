@@ -28,6 +28,9 @@ struct ChatView: View {
     @State private var imageDraftIdentity = MediaDraftIdentity()
     @State private var pendingVoice: PendingVoiceMessage?
     @State private var preparingImages = false
+    /// 选图/拍照那一刻定死的图片去向：处理完成时用户可能已退出信纸，
+    /// 去向不许跟着当前界面变，焚毁信图片绝不串进普通输入框。
+    @State private var capturedImageDestination: ImageInsertDestination?
     @State private var showPhotoLibrary = false
     @State private var showCamera = false
     @State private var showVoiceRecorder = false
@@ -1197,8 +1200,9 @@ struct ChatView: View {
 
                         Button {
                             letterBurnAfterRead.toggle()
-                            // 用户在信纸上亲手关掉火焰，才解除草稿焚毁意图。
-                            if !letterBurnAfterRead { letterDraftBurnIntent = false }
+                            // 信纸上亲手切换火焰以手动为准：开则记焚毁意图
+                            // （寄出双重校验兜底），关则解除意图。
+                            letterDraftBurnIntent = letterBurnAfterRead
                         } label: {
                             Image(systemName: letterBurnAfterRead ? "flame.fill" : "flame")
                                 .font(.system(size: 16, weight: .semibold))
@@ -1395,6 +1399,17 @@ struct ChatView: View {
         }
     }
 
+    /// 入口定焚毁模式：焚毁入口必升级、长信入口不降级已有草稿。
+    private func applyLetterEntry(entryBurn: Bool) {
+        let resolution = LetterEntryIntent.resolve(
+            entryBurn: entryBurn,
+            hasContent: letterPaperHasContent,
+            currentBurn: letterBurnAfterRead
+        )
+        letterBurnAfterRead = resolution.burnAfterRead
+        letterDraftBurnIntent = resolution.draftBurnIntent
+    }
+
     /// 信纸上是否已有实际内容（恢复的草稿或已写段落）。
     private var letterPaperHasContent: Bool {
         letterBlocks.contains { block in
@@ -1446,7 +1461,9 @@ struct ChatView: View {
     /// 锚点，导致倒序且图间塞空白段，所以多图必须走这里。
     private func insertLetterBlocks(_ blocks: [LetterDraftBlock]) {
         guard !blocks.isEmpty else { return }
-        letterToolbarRevealed = true
+        // 图片处理完成时用户可能已退出信纸：只落草稿，
+        // 不亮工具栏、不抢焦点，免得在聊天流里误弹键盘。
+        if composerVisible { letterToolbarRevealed = true }
         let continuation: LetterDraftBlock
         if let focusedLetterBlockID,
            let index = letterBlocks.firstIndex(where: { $0.id == focusedLetterBlockID }) {
@@ -1471,7 +1488,9 @@ struct ChatView: View {
             letterBlocks.append(contentsOf: blocks)
             letterBlocks.append(continuation)
         }
-        DispatchQueue.main.async { requestLetterFocus(continuation.id) }
+        if composerVisible {
+            DispatchQueue.main.async { requestLetterFocus(continuation.id) }
+        }
     }
 
     private func removeLetterBlock(_ id: UUID) {
@@ -1917,6 +1936,9 @@ struct ChatView: View {
         Menu {
             Button {
                 composerFocused = false
+                // 去向在点选图这一刻定死：在信纸里选的图只能进信纸，
+                // 处理期间退出信纸也不许落进普通输入框。
+                capturedImageDestination = composerVisible ? .letter : .chat
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(150))
                     showPhotoLibrary = true
@@ -1925,6 +1947,7 @@ struct ChatView: View {
                 Label("从相册选择", systemImage: "photo.on.rectangle")
             }
             Button {
+                capturedImageDestination = composerVisible ? .letter : .chat
                 Task { await openCamera() }
             } label: {
                 Label("拍照", systemImage: "camera")
@@ -1936,9 +1959,9 @@ struct ChatView: View {
                 Divider()
                 Button {
                     composerFocused = false
-                    // 信纸上已有恢复的草稿时，入口不得改写它的焚毁标记：
-                    // 焚毁草稿从「写一封长信」进来也必须仍是阅后即焚。
-                    if !letterPaperHasContent { letterBurnAfterRead = false }
+                    // 对称规则见 LetterEntryIntent：长信入口不降级已有
+                    // 焚毁草稿，焚毁入口必须把已有普通草稿升级为焚毁。
+                    applyLetterEntry(entryBurn: false)
                     letterToolbarRevealed = false
                     showLetterComposer = true
                 } label: {
@@ -1946,7 +1969,7 @@ struct ChatView: View {
                 }
                 Button {
                     composerFocused = false
-                    if !letterPaperHasContent { letterBurnAfterRead = true }
+                    applyLetterEntry(entryBurn: true)
                     letterToolbarRevealed = false
                     showLetterComposer = true
                 } label: {
@@ -2073,9 +2096,17 @@ struct ChatView: View {
     }
 
     private func appendPhotoItems(_ items: [PhotosPickerItem]) async {
+        // 去向与账号在处理开始时定死：处理期间退出信纸/切换账号，
+        // 完成回调不许按新界面重新决定图片落点。
+        let destination = ImageInsertDestination.resolve(
+            captured: capturedImageDestination,
+            composerVisibleNow: composerVisible
+        )
+        let ownerID = session.me?.id
         let capacity = remainingImageSlots
         guard capacity > 0 else {
             selectedPhotoItems = []
+            capturedImageDestination = nil
             return
         }
 
@@ -2085,13 +2116,20 @@ struct ChatView: View {
         for item in items.prefix(capacity) {
             if let image = await ChatImagePreparer.prepare(item) { prepared.append(image) }
         }
-        if composerVisible {
-            insertLetterBlocks(prepared.map { LetterDraftBlock(image: $0) })
-        } else {
-            pendingImages.append(contentsOf: prepared)
-        }
         selectedPhotoItems = []
         preparingImages = false
+        capturedImageDestination = nil
+        // 账号已切换：过期回调直接丢弃，图片不进任何人的输入框/草稿。
+        guard session.me?.id == ownerID else { return }
+        switch destination {
+        case .letter:
+            insertLetterBlocks(prepared.map { LetterDraftBlock(image: $0) })
+            // 已退出信纸时立即落草稿：图片只留焚毁/长信草稿，
+            // 绝不出现在普通聊天输入框。
+            if !composerVisible { flushLetterDraftSave() }
+        case .chat:
+            pendingImages.append(contentsOf: prepared)
+        }
 
         if prepared.count != min(items.count, capacity) {
             actionError = L10n.string("有图片没能读取，请重新选择")
@@ -2099,17 +2137,30 @@ struct ChatView: View {
     }
 
     private func appendCameraImage(_ image: UIImage) async {
-        guard remainingImageSlots > 0 else { return }
+        let destination = ImageInsertDestination.resolve(
+            captured: capturedImageDestination,
+            composerVisibleNow: composerVisible
+        )
+        let ownerID = session.me?.id
+        guard remainingImageSlots > 0 else {
+            capturedImageDestination = nil
+            return
+        }
         composerFocused = false
         preparingImages = true
         defer { preparingImages = false }
         guard let prepared = await ChatImagePreparer.prepare(image) else {
+            capturedImageDestination = nil
             actionError = L10n.string("这张照片没能准备好，请重新拍摄")
             return
         }
-        if composerVisible {
+        capturedImageDestination = nil
+        guard session.me?.id == ownerID else { return }
+        switch destination {
+        case .letter:
             insertLetterBlock(LetterDraftBlock(image: prepared))
-        } else {
+            if !composerVisible { flushLetterDraftSave() }
+        case .chat:
             pendingImages.append(prepared)
         }
     }

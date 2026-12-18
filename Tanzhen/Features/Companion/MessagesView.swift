@@ -84,7 +84,14 @@ struct MessagesView: View {
             // 本页，不能一进 App 就弹窗。
             if tab == .messages {
                 PushManager.shared.explainForLegacyUserIfNeeded()
+                // 进入信息页重拉会话列表，不依赖推送是否送达；
+                // 关了系统通知权限的用户靠这里和红点知道有新信息。
+                Task { await reload() }
             }
+        }
+        .onChange(of: badgeCenter.refreshGeneration) { _, _ in
+            // 红点全量刷新后会话列表同步重拉，与红点同源。
+            Task { await reload() }
         }
         .onChange(of: pendingChatPeerID) { _, peerID in
             guard peerID != nil else { return }

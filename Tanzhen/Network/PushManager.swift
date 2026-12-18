@@ -3,6 +3,24 @@ import Foundation
 import UIKit
 import UserNotifications
 
+/// token 登记决策：已开启、已登录、有 token，且尚未为当前账号
+/// 登记过同一个 token 时才发登记请求。换账号后 lastRegistered
+/// 被清掉，必须为新账号重新登记。
+enum PushRegistrationDecision {
+    static func shouldRegister(
+        isEnabled: Bool,
+        ownerID: Int?,
+        hasAuthToken: Bool,
+        token: String?,
+        lastRegisteredToken: String?,
+        lastRegisteredOwnerID: Int?
+    ) -> Bool {
+        guard isEnabled, let ownerID, ownerID > 0, hasAuthToken,
+              let token, !token.isEmpty else { return false }
+        return !(lastRegisteredToken == token && lastRegisteredOwnerID == ownerID)
+    }
+}
+
 /// 温和推送：只在收到信息、收到同频邀请时提醒一次，不带正文。
 /// 注册完成时先说明用途再申请权限；老用户在下次打开「信息」页时补问一次；
 /// 拒绝后不再追问，设置页开关保留。角标 = 待处理邀请 + 未读信息，
@@ -23,6 +41,16 @@ final class PushManager: NSObject, ObservableObject {
     private let badgeRequestedKey = "tanzhen.push.badgeRequested.v2"
     private let deviceTokenKey = "tanzhen.push.deviceToken"
     private var defaults: UserDefaults { TanzhenEnvironment.defaults }
+
+    /// 注册时序：当前账号、代次与已登记记录。
+    /// APNs 回调可能晚于登录/退出/换账号到达，必须按当前账号与代次
+    /// 核对后再登记，绝不把 token 记到旧账号；注册/注销串行执行，
+    /// 退出注销排在在途注册之后，不会被迟到的注册重新登记回来。
+    private(set) var currentOwnerID: Int?
+    private var registrationGeneration = 0
+    private var lastRegisteredToken: String?
+    private var lastRegisteredOwnerID: Int?
+    private var operationChain: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -115,9 +143,13 @@ final class PushManager: NSObject, ObservableObject {
         defaults.set(enabled, forKey: enabledKey)
         isEnabled = enabled
         if enabled {
+            ensureRegistered()
             registerForRemoteNotifications()
         } else {
-            Task { await unregisterThisDevice() }
+            registrationGeneration += 1
+            lastRegisteredToken = nil
+            lastRegisteredOwnerID = nil
+            enqueueUnregister()
         }
     }
 
@@ -137,10 +169,24 @@ final class PushManager: NSObject, ObservableObject {
         }
     }
 
-    /// 登录态确认后调用：已开启则刷新本机 token 登记（换账号时登记到新账号）。
-    func registerIfEnabled() {
+    /// 登录态确认后调用（带账号）：换账号时代次递增、旧登记作废，
+    /// 本机已有 token 直接登记到新账号，不等 APNs 回调；
+    /// 同时向系统要一次最新 token，回调到达后按新账号核对登记。
+    /// 回到前台也可重复调用：已登记一致时不重复发请求，
+    /// 上次登记失败则在这里补上。
+    func registerIfEnabled(ownerID: Int) {
+        guard ownerID > 0 else { return }
+        if currentOwnerID != ownerID {
+            currentOwnerID = ownerID
+            registrationGeneration += 1
+            lastRegisteredToken = nil
+            lastRegisteredOwnerID = nil
+        }
         guard isEnabled else { return }
-        registerForRemoteNotifications()
+        ensureRegistered()
+        if lastRegisteredOwnerID != ownerID || defaults.string(forKey: deviceTokenKey) == nil {
+            registerForRemoteNotifications()
+        }
     }
 
     func registerForRemoteNotifications() {
@@ -150,24 +196,79 @@ final class PushManager: NSObject, ObservableObject {
     func didRegister(deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
         defaults.set(token, forKey: deviceTokenKey)
+        // 未登录/已退出时只存 token 不登记；登录确认后 registerIfEnabled
+        // 会把已存 token 登记到当时账号，不会记到旧账号头上。
+        ensureRegistered()
+    }
+
+    /// 把已存 token 登记到当前账号（串行、核代次、成功才记已登记）。
+    private func ensureRegistered() {
+        guard isEnabled,
+              let ownerID = currentOwnerID,
+              let token = defaults.string(forKey: deviceTokenKey), !token.isEmpty,
+              PushRegistrationDecision.shouldRegister(
+                  isEnabled: isEnabled,
+                  ownerID: ownerID,
+                  hasAuthToken: TokenStore.token != nil,
+                  token: token,
+                  lastRegisteredToken: lastRegisteredToken,
+                  lastRegisteredOwnerID: lastRegisteredOwnerID
+              ) else { return }
+        let generation = registrationGeneration
         #if DEBUG
         let environment = "sandbox"
         #else
         let environment = "production"
         #endif
-        Task { try? await API.shared.registerPushToken(token, environment: environment) }
+        enqueue { [weak self] in
+            guard let self,
+                  self.registrationGeneration == generation,
+                  self.currentOwnerID == ownerID,
+                  self.isEnabled,
+                  TokenStore.token != nil else { return }
+            do {
+                try await API.shared.registerPushToken(token, environment: environment)
+                guard self.registrationGeneration == generation,
+                      self.currentOwnerID == ownerID else { return }
+                self.lastRegisteredToken = token
+                self.lastRegisteredOwnerID = ownerID
+            } catch {
+                // 登记失败不记已登记：下次回前台/登录确认时补登记。
+            }
+        }
     }
 
     /// 只注销这台设备的登记，不影响同一账号的其他设备。
-    func unregisterThisDevice() async {
+    /// 串行排在在途注册之后执行，迟到的注册不会把注销掉的登记写回。
+    @discardableResult
+    private func enqueueUnregister() -> Task<Void, Never> {
         let token = defaults.string(forKey: deviceTokenKey)
-        try? await API.shared.unregisterPushToken(token: token)
+        return enqueue {
+            try? await API.shared.unregisterPushToken(token: token)
+        }
     }
 
-    /// 退出登录前调用（token 还在时注销登记），并清角标。
+    /// 退出登录前调用（登录凭证还在时注销本机登记），并清角标。
+    /// 先递增代次并清当前账号，在途/迟到的注册回调全部作废。
     func handleSignOut() async {
-        await unregisterThisDevice()
+        registrationGeneration += 1
+        currentOwnerID = nil
+        lastRegisteredToken = nil
+        lastRegisteredOwnerID = nil
+        await enqueueUnregister().value
         AppBadgeCenter.shared.clearForSignOut()
+    }
+
+    /// 注册/注销串行队列：后排的操作等先排的完成再执行。
+    @discardableResult
+    private func enqueue(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let previous = operationChain
+        let task = Task { @MainActor in
+            await previous?.value
+            await operation()
+        }
+        operationChain = task
+        return task
     }
 }
 
@@ -275,6 +376,9 @@ final class AppBadgeCenter: ObservableObject {
 
     @Published private(set) var pendingInviteCount = 0
     @Published private(set) var unreadByPeer: [Int: Int] = [:]
+    /// 每次从服务器全量刷新完成递增：同频/信息列表监听它同步重拉，
+    /// 红点与列表同源，不再红点变了列表还是旧的。
+    @Published private(set) var refreshGeneration = 0
     private(set) var ownerID: Int?
     private var blockedIDs: Set<Int> = []
 
@@ -317,6 +421,8 @@ final class AppBadgeCenter: ObservableObject {
         try? await ChatInbox.shared.sync(ownerID: ownerID)
         guard self.ownerID == ownerID else { return }
         await refreshUnread()
+        guard self.ownerID == ownerID else { return }
+        refreshGeneration += 1
     }
 
     func refreshUnread() async {
@@ -327,6 +433,9 @@ final class AppBadgeCenter: ObservableObject {
         let watermarks = loadWatermarks(ownerID: ownerID)
         var counts: [Int: Int] = [:]
         for (peerID, messages) in byPeer {
+            // 拉黑的人不计未读：与信息列表隐藏口径一致，
+            // 免得红点亮着却找不到是哪条。
+            if blockedIDs.contains(peerID) { continue }
             let count = UnreadCounter.unreadCount(
                 messages: messages,
                 ownerID: ownerID,

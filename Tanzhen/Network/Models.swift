@@ -452,6 +452,40 @@ struct LetterDraft: Codable, Equatable {
     }
 }
 
+/// 信纸入口与草稿焚毁标记的对称规则：
+/// 点「阅后即焚的信」必须明确升级为焚毁（哪怕信纸上是已有普通草稿）；
+/// 点「写一封长信」不得把已有焚毁草稿降级，普通草稿保持普通；
+/// 信纸为空时按入口定。用户在信纸上亲手切换火焰后以手动为准，
+/// 不走这里。
+enum LetterEntryIntent {
+    struct Resolution: Equatable {
+        var burnAfterRead: Bool
+        var draftBurnIntent: Bool
+    }
+
+    static func resolve(entryBurn: Bool, hasContent: Bool, currentBurn: Bool) -> Resolution {
+        if entryBurn {
+            return Resolution(burnAfterRead: true, draftBurnIntent: true)
+        }
+        if hasContent {
+            return Resolution(burnAfterRead: currentBurn, draftBurnIntent: currentBurn)
+        }
+        return Resolution(burnAfterRead: false, draftBurnIntent: false)
+    }
+}
+
+/// 图片处理是异步的：去向在选图/拍照那一刻定死，
+/// 处理完成时哪怕用户已退出信纸，也只能进当时定的地方，
+/// 焚毁信的图片绝不串进普通聊天输入框。
+enum ImageInsertDestination: Equatable {
+    case letter
+    case chat
+
+    static func resolve(captured: ImageInsertDestination?, composerVisibleNow: Bool) -> ImageInsertDestination {
+        captured ?? (composerVisibleNow ? .letter : .chat)
+    }
+}
+
 enum LetterDraftStore {
     private static func directory(ownerID: Int, peerID: Int) -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!

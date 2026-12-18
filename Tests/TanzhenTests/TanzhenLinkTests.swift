@@ -322,6 +322,80 @@ final class TanzhenLinkTests: XCTestCase {
         XCTAssertFalse(decoded.burnAfterRead)
     }
 
+    func testLetterEntryIntentSymmetry() {
+        // 已有普通草稿点「阅后即焚的信」：必须升级为焚毁。
+        XCTAssertEqual(
+            LetterEntryIntent.resolve(entryBurn: true, hasContent: true, currentBurn: false),
+            LetterEntryIntent.Resolution(burnAfterRead: true, draftBurnIntent: true)
+        )
+        // 已有焚毁草稿点「写一封长信」：不得降级。
+        XCTAssertEqual(
+            LetterEntryIntent.resolve(entryBurn: false, hasContent: true, currentBurn: true),
+            LetterEntryIntent.Resolution(burnAfterRead: true, draftBurnIntent: true)
+        )
+        // 已有普通草稿点长信入口：保持普通。
+        XCTAssertEqual(
+            LetterEntryIntent.resolve(entryBurn: false, hasContent: true, currentBurn: false),
+            LetterEntryIntent.Resolution(burnAfterRead: false, draftBurnIntent: false)
+        )
+        // 已有焚毁草稿点焚毁入口：保持焚毁。
+        XCTAssertEqual(
+            LetterEntryIntent.resolve(entryBurn: true, hasContent: true, currentBurn: true),
+            LetterEntryIntent.Resolution(burnAfterRead: true, draftBurnIntent: true)
+        )
+        // 空信纸按入口定。
+        XCTAssertTrue(LetterEntryIntent.resolve(entryBurn: true, hasContent: false, currentBurn: false).burnAfterRead)
+        XCTAssertFalse(LetterEntryIntent.resolve(entryBurn: false, hasContent: false, currentBurn: true).burnAfterRead)
+    }
+
+    func testImageInsertDestinationCapturedAtSelection() {
+        // 在信纸里选图、处理期间退出信纸：仍进信纸草稿，不进普通输入框。
+        XCTAssertEqual(
+            ImageInsertDestination.resolve(captured: .letter, composerVisibleNow: false),
+            .letter
+        )
+        // 在聊天里选图、处理期间进了信纸：仍进普通输入框。
+        XCTAssertEqual(
+            ImageInsertDestination.resolve(captured: .chat, composerVisibleNow: true),
+            .chat
+        )
+        // 无捕获时按当前界面。
+        XCTAssertEqual(ImageInsertDestination.resolve(captured: nil, composerVisibleNow: true), .letter)
+        XCTAssertEqual(ImageInsertDestination.resolve(captured: nil, composerVisibleNow: false), .chat)
+    }
+
+    func testPushRegistrationDecision() {
+        // 已开启、已登录、未登记过：登记。
+        XCTAssertTrue(PushRegistrationDecision.shouldRegister(
+            isEnabled: true, ownerID: 7, hasAuthToken: true, token: "abc",
+            lastRegisteredToken: nil, lastRegisteredOwnerID: nil
+        ))
+        // 同账号同 token 已登记：不重复。
+        XCTAssertFalse(PushRegistrationDecision.shouldRegister(
+            isEnabled: true, ownerID: 7, hasAuthToken: true, token: "abc",
+            lastRegisteredToken: "abc", lastRegisteredOwnerID: 7
+        ))
+        // 换账号：同一 token 必须为新账号重新登记。
+        XCTAssertTrue(PushRegistrationDecision.shouldRegister(
+            isEnabled: true, ownerID: 8, hasAuthToken: true, token: "abc",
+            lastRegisteredToken: "abc", lastRegisteredOwnerID: 7
+        ))
+        // 未登录/已退出：绝不登记到旧账号。
+        XCTAssertFalse(PushRegistrationDecision.shouldRegister(
+            isEnabled: true, ownerID: nil, hasAuthToken: false, token: "abc",
+            lastRegisteredToken: nil, lastRegisteredOwnerID: nil
+        ))
+        // 已关闭推送或无 token：不登记。
+        XCTAssertFalse(PushRegistrationDecision.shouldRegister(
+            isEnabled: false, ownerID: 7, hasAuthToken: true, token: "abc",
+            lastRegisteredToken: nil, lastRegisteredOwnerID: nil
+        ))
+        XCTAssertFalse(PushRegistrationDecision.shouldRegister(
+            isEnabled: true, ownerID: 7, hasAuthToken: true, token: nil,
+            lastRegisteredToken: nil, lastRegisteredOwnerID: nil
+        ))
+    }
+
     func testPushRouteParsing() {
         XCTAssertEqual(PushRouter.route(type: "companion_invite", fromUserID: 9), .invitations)
         XCTAssertEqual(PushRouter.route(type: "slow_letter", fromUserID: 9), .conversation(peerID: 9))
