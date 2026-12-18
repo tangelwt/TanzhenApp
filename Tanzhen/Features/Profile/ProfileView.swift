@@ -415,6 +415,7 @@ private struct CornerSettingsView: View {
     @State private var error: String?
     @State private var officialProfile: PublicProfile?
     @State private var loadingOfficial = false
+    @ObservedObject private var pushManager = PushManager.shared
     @AppStorage(MutedAuthorsStore.storageKey) private var mutedAuthors = Data()
 
     var body: some View {
@@ -457,13 +458,13 @@ private struct CornerSettingsView: View {
                     Text("温和提醒")
                         .font(Theme.F.name)
                         .foregroundStyle(Theme.C.text)
-                    Text("只在收到慢信或同频邀请时提醒一次，不带内容，没有红点。")
+                    Text("有人想认识你、有人给你写信时，轻轻提醒你一次。不带正文；邀请和未读信息会在页签与图标上显示数量。")
                         .font(Theme.F.caption)
                         .foregroundStyle(Theme.C.textMuted)
                 }
                 Spacer(minLength: 0)
                 Toggle("", isOn: Binding(
-                    get: { PushManager.shared.isEnabled },
+                    get: { pushManager.isEnabled },
                     set: { PushManager.shared.setEnabled($0) }
                 ))
                 .labelsHidden()
@@ -518,7 +519,7 @@ private struct CornerSettingsView: View {
         .card(padding: 0)
     }
 
-    /// 分享探真与给探真提意见同一栏：系统分享面板 + 直达慢客厅写慢信。
+    /// 分享探真与给探真提意见同一栏：系统分享面板 + 直达慢客厅发信息。
     private var shareFeedbackCard: some View {
         VStack(spacing: 0) {
             ShareLink(item: TanzhenShare.downloadURL) {
@@ -556,7 +557,7 @@ private struct CornerSettingsView: View {
         .contentShape(Rectangle())
     }
 
-    /// 给探真提意见：直达给慢客厅写慢信（官方账号特殊通道，无需同频）。
+    /// 给探真提意见：直达给慢客厅发信息（官方账号特殊通道，无需同频）。
     private func openFeedback() async {
         loadingOfficial = true
         defer { loadingOfficial = false }

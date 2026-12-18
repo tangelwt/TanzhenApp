@@ -115,9 +115,16 @@ enum AppTab: Hashable {
 struct MainTabView: View {
     @Binding var pendingReplyID: Int
     @Binding var pendingIntent: String
-    /// 默认从「遇见」开始：它是产品的入口；消息和同频是关系建立后的去处。
+    @EnvironmentObject private var session: Session
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var badgeCenter = AppBadgeCenter.shared
+    @ObservedObject private var pushManager = PushManager.shared
+    @ObservedObject private var pushRouter = PushRouter.shared
+    /// 默认从「遇见」开始：它是产品的入口；信息和同频是关系建立后的去处。
     @State private var selectedTab: AppTab = .meet
     @State private var showingRecognitionCard = false
+    @State private var pendingChatPeerID: Int?
+    @State private var invitationRouteToken = 0
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -128,12 +135,16 @@ struct MainTabView: View {
                 .tabItem { Label { Text("遇见") } icon: { tabIcon(selected: selectedTab == .meet, outline: "leaf", filled: "leaf.fill") } }
                 .tag(AppTab.meet)
 
-            CompanionView()
+            CompanionView(invitationRouteToken: invitationRouteToken)
                 .tabItem { Label { Text("同频") } icon: { tabIcon(selected: selectedTab == .companions, outline: "person.2", filled: "person.2.fill") } }
+                .badge(badgeCenter.pendingInviteCount > 0
+                    ? Text("\(badgeCenter.pendingInviteCount)") : Text?.none)
                 .tag(AppTab.companions)
 
-            MessagesView(selectedTab: $selectedTab)
-                .tabItem { Label { Text("慢信") } icon: { tabIcon(selected: selectedTab == .messages, outline: "envelope", filled: "envelope.fill") } }
+            MessagesView(selectedTab: $selectedTab, pendingChatPeerID: $pendingChatPeerID)
+                .tabItem { Label { Text("信息") } icon: { tabIcon(selected: selectedTab == .messages, outline: "message", filled: "message.fill") } }
+                .badge(badgeCenter.totalUnread > 0
+                    ? Text("\(badgeCenter.totalUnread)") : Text?.none)
                 .tag(AppTab.messages)
 
             ProfileView(showingRecognitionCard: $showingRecognitionCard)
@@ -142,6 +153,55 @@ struct MainTabView: View {
         }
         .tint(Theme.C.clay)
         .environment(\.symbolVariants, .none)
+        .alert("温和提醒", isPresented: explanationPresented) {
+            Button("好，开启") { PushManager.shared.confirmExplanation() }
+            Button("先不用", role: .cancel) { PushManager.shared.declineExplanation() }
+        } message: {
+            Text("有人想认识你、有人给你写信时，轻轻提醒你一次。不带正文，你也可以随时在设置里关掉。")
+        }
+        .task(id: session.me?.id) {
+            guard let ownerID = session.me?.id else { return }
+            PushManager.shared.registerIfEnabled()
+            PushManager.shared.ensureBadgePermissionIfEnabled()
+            await badgeCenter.activate(
+                ownerID: ownerID,
+                blockedIDs: session.locallyBlockedUserIDs
+            )
+            consumePushRoute()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // 回到前台刷新邀请/未读红点与角标（后台期间可能有新邀请/信息）。
+            guard phase == .active, session.me != nil else { return }
+            Task {
+                await badgeCenter.refresh(blockedIDs: session.locallyBlockedUserIDs)
+            }
+        }
+        .onChange(of: pushRouter.pendingRoute) { _, route in
+            guard route != nil else { return }
+            consumePushRoute()
+        }
+    }
+
+    private var explanationPresented: Binding<Bool> {
+        Binding(
+            get: { pushManager.explanationPending },
+            set: { if !$0 { PushManager.shared.declineExplanation() } }
+        )
+    }
+
+    /// 点系统通知后的去向：邀请进同频邀请分段，信息进信息页/对应会话。
+    private func consumePushRoute() {
+        guard let route = pushRouter.consume() else { return }
+        switch route {
+        case .invitations:
+            selectedTab = .companions
+            invitationRouteToken += 1
+        case .messages:
+            selectedTab = .messages
+        case .conversation(let peerID):
+            selectedTab = .messages
+            pendingChatPeerID = peerID
+        }
     }
 
     /// iOS 26 液态玻璃 TabBar 会把 SF Symbol 自动换成实心变体，symbolVariants .none 压不住。

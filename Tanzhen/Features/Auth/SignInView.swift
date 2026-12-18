@@ -209,6 +209,10 @@ private struct EmailAccessForm: View {
             }
             session.isSignedIn = true
             await session.refresh()
+            if registering {
+                // 注册完成：先说明推送用途再申请，拒绝不再追问。
+                PushManager.shared.explainAfterRegistration()
+            }
         } catch {
             self.error = error.localizedDescription
         }

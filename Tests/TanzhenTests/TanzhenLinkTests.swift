@@ -218,19 +218,104 @@ final class TanzhenLinkTests: XCTestCase {
         )
     }
 
-    func testChatPositionsLatestMessageOnlyOnceWhenOpening() {
+    func testChatScrollTargetIsAlwaysLatestVisibleMessage() {
+        // 进来、发完、新消息到、从信纸返回都滚到最新可见消息：
+        // 滚动目标恒为最后一条非轻轻说明消息，空会话无目标。
+        func message(id: String, createdAt: Double) -> ChatMessage {
+            ChatMessage(
+                id: id, senderId: 1, recipientId: 2, content: "消息",
+                createdAt: createdAt, kindRaw: ChatMessageKind.text.rawValue,
+                images: [], voice: nil
+            )
+        }
+        XCTAssertNil(GentleStatusMessage.latestVisibleMessageID(in: []))
         XCTAssertEqual(
-            ChatInitialScroll.target(hasPositioned: false, latestVisibleMessageID: "last-message"),
-            "last-message"
+            GentleStatusMessage.latestVisibleMessageID(in: [
+                message(id: "old", createdAt: 1),
+                message(id: "latest", createdAt: 2),
+            ]),
+            "latest"
         )
-        XCTAssertNil(
-            ChatInitialScroll.target(hasPositioned: true, latestVisibleMessageID: "last-message"),
-            "标题弹窗或页面重绘不能再次触发首次滚动"
+    }
+
+    func testUnreadCountRespectsBaselineWatermarkAndKinds() {
+        func message(
+            id: String, senderId: Int, createdAt: Double,
+            content: String = "你好", burnPlaceholderRaw: String? = nil,
+            burnAfterRead: Bool? = nil
+        ) -> ChatMessage {
+            ChatMessage(
+                id: id, senderId: senderId, recipientId: 1, content: content,
+                createdAt: createdAt, kindRaw: ChatMessageKind.text.rawValue,
+                images: [], voice: nil, burnAfterRead: burnAfterRead,
+                burnPlaceholderRaw: burnPlaceholderRaw
+            )
+        }
+        let status = GentleStatusMessage.marker + GentleStatusMessage.templates[0]
+        let messages = [
+            message(id: "before-baseline", senderId: 2, createdAt: 50),
+            message(id: "mine", senderId: 1, createdAt: 200),
+            message(id: "status", senderId: 2, createdAt: 210, content: status),
+            message(id: "burned", senderId: 2, createdAt: 220,
+                    content: "", burnPlaceholderRaw: "burned", burnAfterRead: true),
+            message(id: "sealed", senderId: 2, createdAt: 230,
+                    content: "", burnPlaceholderRaw: "sealed", burnAfterRead: true),
+            message(id: "read", senderId: 2, createdAt: 240),
+            message(id: "unread-1", senderId: 2, createdAt: 250),
+            message(id: "unread-2", senderId: 2, createdAt: 250),
+        ]
+        // 基线 100：基线前历史不算；自己发的、轻轻说明、灰烬占位不算；
+        // 密封阅后即焚算未读。水位在 read（240）时剩 sealed 之前已读？
+        // sealed 在水位之前不算，只剩 250 的两条。
+        XCTAssertEqual(
+            UnreadCounter.unreadCount(
+                messages: messages, ownerID: 1,
+                watermark: UnreadWatermark(createdAt: 240, messageID: "read"),
+                baseline: 100
+            ),
+            2
         )
-        XCTAssertNil(
-            ChatInitialScroll.target(hasPositioned: false, latestVisibleMessageID: nil),
-            "空会话没有首次滚动目标"
+        // 无水位：sealed + read + 两条 250 = 4。
+        XCTAssertEqual(
+            UnreadCounter.unreadCount(
+                messages: messages, ownerID: 1, watermark: nil, baseline: 100
+            ),
+            4
         )
+        // 同毫秒按 id 分界：水位 unread-1 时只剩 unread-2。
+        XCTAssertEqual(
+            UnreadCounter.unreadCount(
+                messages: messages, ownerID: 1,
+                watermark: UnreadWatermark(createdAt: 250, messageID: "unread-1"),
+                baseline: 100
+            ),
+            1
+        )
+        // 读完清零：水位推进到最新对方消息后未读为 0。
+        let latest = UnreadCounter.latestIncoming(messages: messages, ownerID: 1)
+        XCTAssertEqual(latest, UnreadWatermark(createdAt: 250, messageID: "unread-2"))
+        XCTAssertEqual(
+            UnreadCounter.unreadCount(
+                messages: messages, ownerID: 1, watermark: latest, baseline: 100
+            ),
+            0
+        )
+    }
+
+    func testBadgeTotalIsInvitesPlusUnread() {
+        XCTAssertEqual(UnreadCounter.badgeTotal(pendingInvites: 2, unreadByPeer: [7: 3, 8: 1]), 6)
+        XCTAssertEqual(UnreadCounter.badgeTotal(pendingInvites: 0, unreadByPeer: [:]), 0)
+        // 邀请接受/拒绝后 pendingInvites 归零，角标只剩未读。
+        XCTAssertEqual(UnreadCounter.badgeTotal(pendingInvites: 0, unreadByPeer: [7: 3]), 3)
+    }
+
+    func testPushRouteParsing() {
+        XCTAssertEqual(PushRouter.route(type: "companion_invite", fromUserID: 9), .invitations)
+        XCTAssertEqual(PushRouter.route(type: "slow_letter", fromUserID: 9), .conversation(peerID: 9))
+        XCTAssertEqual(PushRouter.route(type: "message", fromUserID: nil), .messages)
+        XCTAssertEqual(PushRouter.route(type: "slow_letter", fromUserID: 0), .messages)
+        XCTAssertNil(PushRouter.route(type: "unknown", fromUserID: 9))
+        XCTAssertNil(PushRouter.route(type: nil, fromUserID: nil))
     }
 
     func testGentleStatusStateDecodesSavedValueAndClearedValue() throws {

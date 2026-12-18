@@ -37,7 +37,7 @@ struct PublicProfileView: View {
             case .report: L10n.string("举报是匿名的。我们会人工查看 ta 的认识卡和公开资料。")
             case .block: L10n.string("拉黑后，你们看不到彼此的公开片刻，也不能继续发送消息。")
             case .withdraw: nil
-            case .endCompanionship: L10n.string("结束同频会删除这段慢信。")
+            case .endCompanionship: L10n.string("结束同频会删除这段信息。")
             }
         }
     }
@@ -373,7 +373,7 @@ struct PublicProfileView: View {
                     NavigationLink {
                         ChatView(profile: l.profile)
                     } label: {
-                        Label("写慢信", systemImage: "envelope")
+                        Label("发信息", systemImage: "message")
                     }
                     .buttonStyle(PrimaryButtonStyle(fullWidth: true))
                     Button("结束同频") { confirmation = .endCompanionship }

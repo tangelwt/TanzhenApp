@@ -124,6 +124,9 @@ final class Session: ObservableObject {
                 expectedToken: expectedToken,
                 generation: generation
             )
+            if AppBadgeCenter.shared.ownerID == current.id {
+                await AppBadgeCenter.shared.refresh(blockedIDs: locallyBlockedUserIDs)
+            }
         } catch APIError.server(let msg) where msg.contains("失效") || msg.contains("停用") {
             guard isCurrentAuth(generation, expectedToken: expectedToken) else { return }
             isRestoringProfile = false
@@ -139,6 +142,8 @@ final class Session: ObservableObject {
     func signOut() async {
         // 先让所有旧请求失效，避免退出期间的返回值重新写回会话。
         authGeneration += 1
+        // token 还在时注销这台设备的推送登记，并清图标角标。
+        await PushManager.shared.handleSignOut()
         await API.shared.signOut()
         isSignedIn = false
         me = nil

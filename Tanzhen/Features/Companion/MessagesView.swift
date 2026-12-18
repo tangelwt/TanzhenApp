@@ -1,21 +1,24 @@
 import SwiftUI
 
-/// 慢信按设计稿 Letters：邮筒水彩横幅 + 收件箱/已寄出 + 信件列表。
+/// 信息：会话列表（微信式），点进去是气泡聊天流。
+/// 未读数只记在本机并显示红点，绝不向对方显示已读回执。
 /// 联系人管理留在「同频」，避免两个页面做同一件事。
 struct MessagesView: View {
     @Binding var selectedTab: AppTab
+    /// 点系统通知直达会话时由 RootView 写入对方 id，消费后清掉。
+    @Binding var pendingChatPeerID: Int?
     @EnvironmentObject private var session: Session
     @StateObject private var vm = MessagesVM()
-    /// 0 = 收件箱（全部有往来的人，点进去看完整历史），1 = 已寄出（最近一封是我寄出的）。
-    @State private var segment = 0
+    @ObservedObject private var badgeCenter = AppBadgeCenter.shared
     @State private var showingWritePicker = false
+    @State private var routedProfile: PublicProfile?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .center) {
-                        SlowPageTitle(title: "慢信")
+                        SlowPageTitle(title: "信息")
                         Spacer(minLength: Theme.S.sm)
                         Button {
                             showingWritePicker = true
@@ -23,17 +26,16 @@ struct MessagesView: View {
                             Image(systemName: "square.and.pencil")
                         }
                         .orangeToolbarButton(circle: true)
-                        .accessibilityLabel("写一封慢信")
+                        .accessibilityLabel("发信息")
                     }
                     .frame(minHeight: 59)
                     .padding(.bottom, 6)
                     ConfigurableWatercolorBanner(
                         placement: .messages,
                         artwork: "WatercolorEmptyLetters",
-                        title: "准备好时\n再回就好。"
+                        title: "想说话时\n直接发就好。"
                     )
-                    SlowSubnav(titles: ["收件箱", "已寄出"], selection: $segment)
-                        .padding(.top, 14)
+                    .padding(.bottom, 6)
 
                     if vm.loading && vm.conversations.isEmpty && !vm.hasLoadedLocal {
                         ProgressView()
@@ -47,26 +49,12 @@ struct MessagesView: View {
                             .padding(.top, Theme.S.sm)
                     } else {
                         ForEach(visibleConversations) { conversation in
-                            HStack(spacing: Theme.S.sm) {
-                                NavigationLink {
-                                    ChatView(profile: conversation.profile)
-                                } label: {
-                                    conversationRow(conversation)
-                                }
-                                .buttonStyle(.plain)
-
-                                NavigationLink {
-                                    ChatView(profile: conversation.profile, directComposer: true)
-                                } label: {
-                                    Image(systemName: "envelope")
-                                        .frame(width: 44, height: 44)
-                                        .foregroundStyle(Color(hex: 0x9E5F44))
-                                        .background(Color(hex: 0xF9F0E6), in: Circle())
-                                        .contentShape(Circle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(L10n.format("给 %@ 写慢信", conversation.profile.displayName))
+                            NavigationLink {
+                                ChatView(profile: conversation.profile)
+                            } label: {
+                                conversationRow(conversation)
                             }
+                            .buttonStyle(.plain)
                             .overlay(alignment: .bottom) { PostRule() }
                         }
                     }
@@ -77,30 +65,66 @@ struct MessagesView: View {
             .refreshable { await reload() }
             .tabBackdrop()
             .sheet(isPresented: $showingWritePicker) {
-                WriteLetterPickerSheet()
+                WriteMessagePickerSheet()
+            }
+            .navigationDestination(item: $routedProfile) { profile in
+                ChatView(profile: profile)
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
         }
-        .task(id: session.me?.id) { PushManager.shared.askGentlyIfNeeded(); await reload() }
+        .task(id: session.me?.id) {
+            explainForLegacyUserIfOnMessagesTab()
+            await reload()
+            await consumePendingChatRoute()
+        }
+        .onChange(of: selectedTab) { _, tab in
+            // 老用户补问推送权限的时机：真正打开「信息」页时说明一次，
+            // 从未问过新流程才问，拒绝不再追问。TabView 可能预创建
+            // 本页，不能一进 App 就弹窗。
+            if tab == .messages {
+                PushManager.shared.explainForLegacyUserIfNeeded()
+            }
+        }
+        .onChange(of: pendingChatPeerID) { _, peerID in
+            guard peerID != nil else { return }
+            Task { await consumePendingChatRoute() }
+        }
+    }
+
+    private func explainForLegacyUserIfOnMessagesTab() {
+        if selectedTab == .messages {
+            PushManager.shared.explainForLegacyUserIfNeeded()
+        }
     }
 
     private var visibleConversations: [Conversation] {
-        vm.startedConversations.filter { conversation in
-            guard !session.locallyBlockedUserIDs.contains(conversation.profile.id) else { return false }
-            guard segment == 1 else { return true }
-            guard let last = conversation.lastMessage, let me = session.me?.id else { return false }
-            return last.senderId == me
+        vm.startedConversations.filter {
+            !session.locallyBlockedUserIDs.contains($0.profile.id)
+        }
+    }
+
+    /// 点信息系统通知：尽量直达对应会话；本机还没这个人的资料时
+    /// 先同步再找，实在找不到就停在信息列表（不假装打开了）。
+    private func consumePendingChatRoute() async {
+        guard let peerID = pendingChatPeerID else { return }
+        pendingChatPeerID = nil
+        await reload()
+        if let conversation = vm.conversations.first(where: { $0.profile.id == peerID }) {
+            routedProfile = conversation.profile
+            return
+        }
+        if let list = try? await API.shared.companions(),
+           let profile = list.companions.first(where: { $0.id == peerID }) {
+            routedProfile = profile
         }
     }
 
     private var emptyState: some View {
         WatercolorEmptyState(
             artwork: "WatercolorEmptyLetters",
-            title: segment == 1 ? "还没有寄出的信" : "还没有慢信",
-            detail: segment == 1
-                ? "点右上角的钢笔，给同频的人写第一封信。"
-                : "去「同频」里找一位联系人，留下一句想说的话。"
+            title: "还没有信息",
+            detail: "去「同频」里找一位联系人，留下一句想说的话。"
         ) {
             Button("去同频") {
                 selectedTab = .companions
@@ -136,10 +160,12 @@ struct MessagesView: View {
     private func reload() async {
         guard let ownerID = session.me?.id else { return }
         await vm.load(ownerID: ownerID)
+        await AppBadgeCenter.shared.refreshUnread()
     }
 
     private func conversationRow(_ conversation: Conversation) -> some View {
-        HStack(spacing: 13) {
+        let unread = badgeCenter.unreadByPeer[conversation.profile.id] ?? 0
+        return HStack(spacing: 13) {
             ProfileAvatar(
                 userID: conversation.profile.id,
                 avatarID: conversation.profile.avatarId,
@@ -148,12 +174,10 @@ struct MessagesView: View {
 
             VStack(alignment: .leading, spacing: Theme.S.xs) {
                 HStack(spacing: Theme.S.sm) {
-                    Text(segment == 1
-                         ? L10n.format("寄给 %@", conversation.profile.displayName)
-                         : conversation.profile.displayName)
+                    Text(conversation.profile.displayName)
                         .font(Theme.F.name)
                         .foregroundStyle(Theme.C.text)
-                    // 未打开的阅后即焚信在收件箱先露标记，预览不露正文
+                    // 未打开的阅后即焚信先露标记，预览不露正文
                     // （previewText 对焚毁信只返回标记文案）。
                     if let last = conversation.lastMessage,
                        last.isBurnAfterRead, !last.isBurnPlaceholder {
@@ -167,21 +191,32 @@ struct MessagesView: View {
                 }
 
                 Text(conversation.lastMessage?.previewText ?? "")
-                    .font(Theme.F.caption)
-                    .foregroundStyle(Color(hex: 0x736B62))
+                    .font(unread > 0 ? Theme.F.caption.weight(.semibold) : Theme.F.caption)
+                    .foregroundStyle(unread > 0 ? Theme.C.text : Color(hex: 0x736B62))
                     .lineSpacing(3)
-                    .lineLimit(2)
+                    .lineLimit(1)
             }
 
             Spacer(minLength: Theme.S.sm)
 
-            if let lastMessage = conversation.lastMessage {
-                Text(RelativeTime.of(lastMessage.date))
-                    .font(Theme.F.tiny)
-                    .foregroundStyle(Theme.C.textMuted)
+            VStack(alignment: .trailing, spacing: 6) {
+                if let lastMessage = conversation.lastMessage {
+                    Text(RelativeTime.of(lastMessage.date))
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                }
+                if unread > 0 {
+                    Text(unread > 99 ? "99+" : "\(unread)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(Theme.C.danger, in: Capsule())
+                        .accessibilityLabel(L10n.format("%lld 条未读信息", Int64(unread)))
+                }
             }
         }
-        .padding(.vertical, 20)
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -279,8 +314,8 @@ private final class MessagesVM: ObservableObject {
     }
 }
 
-/// 右上角钢笔：先选一位同频的人，再进入写信页（信纸自动聚焦）。
-private struct WriteLetterPickerSheet: View {
+/// 右上角钢笔：先选一位同频的人，再直达聊天输入框。
+private struct WriteMessagePickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var session: Session
     @State private var companions: [PublicProfile] = []
@@ -307,7 +342,7 @@ private struct WriteLetterPickerSheet: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, Theme.S.huge)
                     } else if companions.isEmpty {
-                        Text("慢信是写给同频的人的。先去遇见一个人，成为同频后再写信。")
+                        Text("信息是发给同频的人的。先去遇见一个人，成为同频后再发信息。")
                             .font(Theme.F.body)
                             .foregroundStyle(Theme.C.textMuted)
                             .lineSpacing(4)
@@ -324,7 +359,7 @@ private struct WriteLetterPickerSheet: View {
                                         .font(Theme.F.name)
                                         .foregroundStyle(Theme.C.text)
                                     Spacer(minLength: 0)
-                                    Image(systemName: "envelope")
+                                    Image(systemName: "message")
                                         .foregroundStyle(Theme.C.accent)
                                 }
                                 .padding(.vertical, 14)
@@ -333,14 +368,14 @@ private struct WriteLetterPickerSheet: View {
                             }
                             .buttonStyle(.plain)
                             .overlay(alignment: .bottom) { PostRule() }
-                            .accessibilityLabel(L10n.format("给 %@ 写慢信", profile.displayName))
+                            .accessibilityLabel(L10n.format("给 %@ 发信息", profile.displayName))
                         }
                     }
                 }
                 .padding(.horizontal, Theme.S.screenH)
             }
             .background(Theme.C.bg.ignoresSafeArea())
-            .navigationTitle("写给谁")
+            .navigationTitle("发给谁")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

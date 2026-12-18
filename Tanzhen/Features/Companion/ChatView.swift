@@ -2,27 +2,20 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// 同频后的慢信。
-/// 不显示在线、已读、未读数或回复倒计时：对话可以停在这里，等想好再回。
-///
-/// 呈现形态：邮件式慢信——紧凑的信件列表、点开后的信纸 +
-/// 写信页，摒弃 WhatsApp 气泡聊天窗口。旧气泡呈现代码完整保留在本文件
-/// （messageRow / messageContent / bubbleShape / composer），只是暂时停用、
-/// 不作为入口；以后想启用时把 presentation 改回 .bubble 即可，不要删。
+/// 同频后的信息：微信/WhatsApp 式气泡聊天流，历史按时间往下、
+/// 最新在最下面，底部常驻输入框，短句/图片/语音直接发。
+/// 写长信/阅后即焚走信纸入口（输入框加号里），信纸 compose 的
+/// 拼音落字、防连点、多图整批插入、点信纸才出工具栏等保护不变。
+/// 旧的邮件式信件在聊天流里按内容段落呈现；阅后即焚仍是密封卡，
+/// 点开焚毁、不可复制/转发/分享。
+/// 不显示在线、已读回执或回复倒计时：对话可以停在这里，等想好再回。
+/// 未读只记在本机（红点/角标），绝不向对方显示。
 struct ChatView: View {
-    enum Presentation {
-        case letter
-        case bubble
-    }
-
     let profile: PublicProfile
-    /// true = 首屏直达写信页（信封/钢笔选人/给探真提意见），false = 先看历史。
-    /// 这只是首屏呈现差异：写信页是同一个 letterComposerSheet、同一套
-    /// 焦点/工具栏逻辑，提意见仅收件人=慢客厅 + initialDraft 预填，
-    /// 不存在第二套写信实现。
+    /// true = 进来直达聊天输入框并聚焦（同频信封/选人/给探真提意见），
+    /// false = 先看历史。长信信纸只有一个 letterComposerSheet，
+    /// 从输入框加号里打开，不存在第二套写信实现。
     var directComposer = false
-    /// 当前入口只用邮件式；.bubble 为保留的旧形态，暂不显示。
-    private let presentation: Presentation = .letter
 
     @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
@@ -42,8 +35,6 @@ struct ChatView: View {
     @State private var showBlockConfirm = false
     @State private var showAssistant = false
     @State private var showLetterComposer = false
-    /// 直达写信页寄出一次后，后续从历史页点钢笔走正常 push。
-    @State private var directComposerConsumed = false
     /// 入场先安静展示整幅信纸、底部只有寄出；点信纸/文字段开始写
     /// 才出现加号/润色/语音/火焰。由点击与编辑器 begin editing
     /// 直接置 true，不靠 onChange 间接触发（旧链路断过、工具栏消失）。
@@ -73,8 +64,10 @@ struct ChatView: View {
     @State private var showConnectionGuide = false
     @State private var showBoundaryMessagePicker = false
     @State private var showBoundaryMessageComposer = false
-    @State private var hasPositionedInitialMessage = false
-    @State private var expandedLetterID: String?
+    /// 滚动到底令牌：发完、从信纸返回、键盘弹起时递增，
+    /// 列表据此滚到最新消息。进来/新消息到由 onAppear 与
+    /// 最新消息 id 变化驱动，四种情况都落在最下面。
+    @State private var scrollToBottomToken = 0
     @State private var forwardingMessage: ChatMessage?
     @State private var messagePendingDeletion: ChatMessage?
     @State private var messagePendingReport: ChatMessage?
@@ -115,24 +108,15 @@ struct ChatView: View {
         self.directComposer = directComposer
         self.initialDraftText = initialDraft
         if !initialDraft.isEmpty {
-            _letterBlocks = State(initialValue: [LetterDraftBlock(text: initialDraft)])
+            _draft = State(initialValue: initialDraft)
         }
         _vm = StateObject(wrappedValue: ChatVM(profile: profile))
-        // 信封/钢笔入口直达写信页：首屏就是信纸，不先闪历史页再跳转。
-        _showLetterComposer = State(initialValue: directComposer)
     }
 
-    /// 写信页只有一个、一种呈现方式：所有入口（慢信历史钢笔、同频信封、
-    /// 慢信钢笔选人）都把同一写信页内嵌呈现，不再一处内嵌一处 push，
+    /// 信纸只有一个、一种呈现方式：从聊天输入框加号里内嵌打开，
     /// 避免相册/相机等呈现逻辑因宿主不同而失效。
     private var composerVisible: Bool {
-        presentation == .letter && showLetterComposer
-    }
-
-    /// 信封/钢笔直达入口且尚未寄出：写信页返回直接退出到上一级列表；
-    /// 从历史页进来则返回历史页。寄出后落到历史页看已寄出的信。
-    private var isDirectComposerEntry: Bool {
-        directComposer && !directComposerConsumed
+        showLetterComposer
     }
 
     var body: some View {
@@ -154,7 +138,24 @@ struct ChatView: View {
             if visible {
                 letterDraftSuppressed = false
                 letterToolbarRevealed = false
+            } else {
+                // 从信纸 compose 返回聊天流：必须落在最下面最新消息，
+                // 不能回到列表上面还要往下滑找最新回复。
+                scrollToBottomToken += 1
             }
+        }
+        .onChange(of: composerFocused) { _, focused in
+            // 键盘弹起会压缩列表高度：等键盘动画后补滚到底，
+            // 最新消息不被输入框/键盘挡住。
+            guard focused else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                scrollToBottomToken += 1
+            }
+        }
+        .onChange(of: vm.messages) { _, messages in
+            // 正在看这个会话：本机未读清零（只记本机，不回执对方）。
+            AppBadgeCenter.shared.markRead(peerID: profile.id, messages: messages)
         }
         .onChange(of: session.me?.id) { _, ownerID in
             // 账号信息晚到时补一次草稿恢复，恢复前不保存。
@@ -173,8 +174,9 @@ struct ChatView: View {
             flushLetterDraftSave()
         }
         .task {
-            // 邮件式入口已在 init 直达写信页；只有气泡形态需要聚焦输入框。
-            guard directComposer, presentation == .bubble else { return }
+            // 信封/选人/提意见入口：直达聊天输入框并聚焦。
+            guard directComposer else { return }
+            try? await Task.sleep(for: .milliseconds(350))
             composerFocused = true
         }
     }
@@ -265,8 +267,6 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if composerVisible {
                 EmptyView()
-            } else if presentation == .letter {
-                letterWriteBar
             } else {
                 composer
             }
@@ -291,13 +291,18 @@ struct ChatView: View {
             .ignoresSafeArea()
         }
         .sheet(isPresented: $showVoiceRecorder) {
-            VoiceRecorderSheet(confirmTitle: presentation == .letter ? "插入这段语音" : "发送这段语音") { data, durationMs in
+            VoiceRecorderSheet(confirmTitle: composerVisible ? "插入这段语音" : "发送这段语音") { data, durationMs in
                 let voice = PendingVoiceMessage(data: data, durationMs: durationMs)
-                if presentation == .letter {
+                if composerVisible {
                     insertLetterBlock(LetterDraftBlock(voice: voice))
                 } else {
                     pendingVoice = voice
-                    Task { if await vm.sendVoice(voice) { pendingVoice = nil } }
+                    Task {
+                        if await vm.sendVoice(voice) {
+                            pendingVoice = nil
+                            scrollToBottomToken += 1
+                        }
+                    }
                 }
             }
         }
@@ -306,8 +311,8 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showAssistant) {
             // AI 建议只填入输入框，绝不自动发送；发不发由用户决定。
-            AssistantPolishSheet(initialDraft: presentation == .letter ? letterDraftText : draft) { suggestion in
-                if presentation == .letter {
+            AssistantPolishSheet(initialDraft: composerVisible ? letterDraftText : draft) { suggestion in
+                if composerVisible {
                     applyAssistantSuggestion(suggestion)
                 } else {
                     draft = suggestion
@@ -338,13 +343,13 @@ struct ChatView: View {
             Button("不再同频", role: .destructive) { Task { await endCompanion() } }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("你们的慢信会一并清除。")
+            Text("你们的信息会一并清除。")
         }
         .confirmationDialog("拉黑这个人？", isPresented: $showBlockConfirm, titleVisibility: .visible) {
             Button("拉黑", role: .destructive) { Task { await block() } }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("拉黑后，你们看不到彼此的公开片刻、不能继续发送消息，已有慢信也会被清除。")
+            Text("拉黑后，你们看不到彼此的公开片刻、不能继续发送消息，已有信息也会被清除。")
         }
         .confirmationDialog(
             "删除这条消息？",
@@ -413,6 +418,28 @@ struct ChatView: View {
 
     private var messages: some View {
         ScrollViewReader { proxy in
+            // 滚到底的唯一入口：进来（onAppear）、新消息到（最新 id 变化）、
+            // 发完/信纸返回/键盘弹起（scrollToBottomToken）都走这里。
+            // 先立即滚一次，图片等高度落定后再补滚一次，确保真落在最下面。
+            let scrollToBottom: (Bool) -> Void = { animated in
+                guard let id = GentleStatusMessage.latestVisibleMessageID(in: vm.messages)
+                else { return }
+                Task { @MainActor in
+                    await Task.yield()
+                    if animated {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(id, anchor: .bottom)
+                        }
+                    } else {
+                        proxy.scrollTo(id, anchor: .bottom)
+                    }
+                    try? await Task.sleep(for: .milliseconds(350))
+                    // 期间若有更新的消息，滚到更新的那条。
+                    if let latest = GentleStatusMessage.latestVisibleMessageID(in: vm.messages) {
+                        proxy.scrollTo(latest, anchor: .bottom)
+                    }
+                }
+            }
             List {
                 Text("慢一点也没关系。这里没有已读、在线或回复倒计时。")
                     .font(Theme.F.tiny)
@@ -450,16 +477,15 @@ struct ChatView: View {
                         .listRowSeparator(.hidden)
                 } else {
                     ForEach(visibleMessages) { message in
-                        if presentation == .letter {
-                            swipeLetterRow(message)
-                                .id(message.id)
-                        } else {
-                            messageRow(message)
-                                .padding(.vertical, Theme.S.sm)
-                                .listRowBackground(Theme.C.bg)
-                                .listRowSeparator(.hidden)
-                                .id(message.id)
-                        }
+                        messageRow(message)
+                            .padding(.vertical, Theme.S.sm)
+                            .listRowInsets(EdgeInsets(
+                                top: 0, leading: Theme.S.screenH,
+                                bottom: 0, trailing: Theme.S.screenH
+                            ))
+                            .listRowBackground(Theme.C.bg)
+                            .listRowSeparator(.hidden)
+                            .id(message.id)
                     }
                 }
             }
@@ -472,34 +498,24 @@ struct ChatView: View {
                 await vm.load(ownerID: ownerID)
             }
             .onAppear {
-                let latestID = GentleStatusMessage.latestVisibleMessageID(in: vm.messages)
-                guard let id = ChatInitialScroll.target(
-                    hasPositioned: hasPositionedInitialMessage,
-                    latestVisibleMessageID: latestID
-                ) else { return }
-                hasPositionedInitialMessage = true
-                Task { @MainActor in
-                    await Task.yield()
-                    proxy.scrollTo(id, anchor: .bottom)
-                }
+                // 进来、以及从信纸 compose 返回（列表重新出现）都落到最下面。
+                scrollToBottom(false)
+                AppBadgeCenter.shared.markRead(peerID: profile.id, messages: vm.messages)
             }
             .onChange(of: GentleStatusMessage.latestVisibleMessageID(in: vm.messages)) { _, id in
-                guard let id else { return }
-                if !hasPositionedInitialMessage {
-                    hasPositionedInitialMessage = true
-                    proxy.scrollTo(id, anchor: .bottom)
-                    return
-                }
-                withAnimation(.easeOut(duration: 0.2)) {
-                    proxy.scrollTo(id, anchor: .bottom)
-                }
+                // 新消息到（含自己刚发的）：滚到底。
+                guard id != nil else { return }
+                scrollToBottom(true)
+            }
+            .onChange(of: scrollToBottomToken) { _, _ in
+                scrollToBottom(true)
             }
         }
     }
 
     private var emptyState: some View {
         VStack(spacing: Theme.S.sm) {
-            Text("还没有慢信")
+            Text("还没有信息")
                 .font(Theme.F.body)
                 .foregroundStyle(Theme.C.text)
             Text("不需要立刻说什么。准备好时，留下一句话就好。")
@@ -528,151 +544,7 @@ struct ChatView: View {
         .padding(Theme.S.xxl)
     }
 
-    // MARK: - 邮件式慢信呈现（设计稿 .stationery / Letters）
-
-    private func swipeLetterRow(_ message: ChatMessage) -> some View {
-        letterRow(message)
-            .listRowInsets(EdgeInsets(top: 0, leading: Theme.S.screenH, bottom: 0, trailing: Theme.S.screenH))
-            .listRowBackground(Theme.C.bg)
-            .listRowSeparatorTint(Theme.C.borderSoft)
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                // 投递中的附件 id 可能变化，等投递结束才允许操作。
-                if message.deliveryState != .sending {
-                    // 确认前不让 List 自动移除这一行。
-                    Button {
-                        messagePendingDeletion = message
-                    } label: {
-                        Label("删除", systemImage: "trash")
-                    }
-                    .tint(Theme.C.danger)
-                    if !message.isBurnAfterRead {
-                        Button {
-                            forwardingMessage = message
-                        } label: {
-                            Label("转发", systemImage: "arrowshape.turn.up.right")
-                        }
-                        .tint(Theme.C.accentBtn)
-                    }
-                    if let text = copyableLetterText(message) {
-                        Button {
-                            UIPasteboard.general.string = text
-                        } label: {
-                            Label("复制", systemImage: "doc.on.doc")
-                        }
-                        .tint(Theme.C.textMuted)
-                    }
-                }
-            }
-    }
-
-    /// 历史里先显示寄件人、日期和正文摘要。点开一封信才展现完整信纸。
-    @ViewBuilder
-    private func letterRow(_ message: ChatMessage) -> some View {
-        let isMine = message.senderId == session.me?.id
-        if GentleStatusMessage.isStatusMessage(message.content) {
-            EmptyView()
-        } else if message.isBurnPlaceholder {
-            burnPlaceholderRow(message, isMine: isMine)
-        } else if message.isBurnAfterRead && !isMine {
-            // 收到的阅后即焚信在历史里只露密封卡，正文不进列表；
-            // 轻点打开阅读页，读完合上才焚毁，避免滑过历史就误焚。
-            sealedBurnLetterCard(message)
-        } else if expandedLetterID == message.id {
-            VStack(alignment: .leading, spacing: Theme.S.md) {
-                HStack(spacing: 13) {
-                    Button {
-                        expandedLetterID = nil
-                    } label: {
-                        HStack(spacing: 13) {
-                            letterAvatar(isMine: isMine, size: 44)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(letterSender(isMine: isMine))
-                                    .font(Theme.F.name)
-                                    .foregroundStyle(Theme.C.text)
-                                Text(RelativeTime.of(message.date))
-                                    .font(Theme.F.tiny)
-                                    .foregroundStyle(Theme.C.textMuted)
-                            }
-                            Spacer(minLength: Theme.S.sm)
-                            Image(systemName: "chevron.up")
-                                .foregroundStyle(Theme.C.textMuted)
-                                .font(Theme.F.tiny)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("收起这封信")
-                    if message.isBurnAfterRead {
-                        burnBadge
-                    }
-                    if isMine {
-                        deliveryControl(for: message)
-                    }
-                    if !isMine && !message.isBurnAfterRead {
-                        Menu {
-                            Button("举报这条消息", systemImage: "flag", role: .destructive) {
-                                messagePendingReport = message
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .foregroundStyle(Theme.C.textMuted)
-                                .frame(width: 28, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("举报这条消息")
-                    }
-                }
-                .padding(.trailing, 64)
-
-                Text(isMine
-                     ? L10n.format("亲爱的 %@：", profile.displayName)
-                     : L10n.format("亲爱的 %@：", session.me?.displayName ?? L10n.string("我")))
-                    .font(.system(.body, design: .serif))
-                    .foregroundStyle(Color(hex: 0x453B32))
-                    .padding(.trailing, 64)
-                    .frame(minHeight: 54, alignment: .topLeading)
-
-                letterContent(message, isMine: isMine) { image, attachmentID in
-                    fullScreenImage = ChatFullScreenImage(
-                        image: image, message: message, attachmentID: attachmentID
-                    )
-                }
-
-                Text(isMine ? (session.me?.displayName ?? L10n.string("我")) : profile.displayName)
-                    .font(.system(.body, design: .serif))
-                    .foregroundStyle(Color(hex: 0x453B32))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
-            .padding(.bottom, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isMine ? Theme.C.chatIncoming : Theme.C.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.R.stationery, style: .continuous)
-                    .stroke(Theme.C.borderSoft, lineWidth: 1)
-            )
-            .overlay(alignment: .topTrailing) {
-                letterStamp.padding(.top, 13).padding(.trailing, 17)
-            }
-            .padding(.vertical, Theme.S.sm)
-        } else {
-            HStack(spacing: Theme.S.sm) {
-                Button {
-                    expandedLetterID = message.id
-                } label: {
-                    letterCompactLabel(message, isMine: isMine)
-                }
-                .buttonStyle(.plain)
-                if isMine {
-                    deliveryControl(for: message)
-                }
-            }
-            .padding(.vertical, 13)
-        }
-    }
+    // MARK: - 阅后即焚密封卡 / 灰烬占位（聊天流内呈现）
 
     private func letterSender(isMine: Bool) -> String {
         isMine ? L10n.format("寄给 %@", profile.displayName) : L10n.format("来自 %@", profile.displayName)
@@ -701,7 +573,7 @@ struct ChatView: View {
                         .font(Theme.F.tiny)
                         .foregroundStyle(Theme.C.textMuted)
                 }
-                Text(summary.isEmpty ? L10n.string("[慢信]") : summary)
+                Text(summary.isEmpty ? L10n.string("[信息]") : summary)
                     .font(Theme.F.caption)
                     .foregroundStyle(Theme.C.textMuted)
                     .lineLimit(2)
@@ -1173,179 +1045,6 @@ struct ChatView: View {
     }
 
     @ViewBuilder
-    private func letterContent(
-        _ message: ChatMessage,
-        isMine: Bool,
-        onImageTap: @escaping (UIImage, String) -> Void
-    ) -> some View {
-        switch message.kind {
-        case .text:
-            if !message.isBurnAfterRead,
-               let reference = SharedMomentReference(messageText: message.content) {
-                SharedMomentCard(reference: reference)
-            } else {
-                SelectableText(
-                    text: message.content,
-                    size: 16.5,
-                    serif: true,
-                    color: Color(hex: 0x453B32),
-                    lineSpacing: 10,
-                    selectable: !message.isBurnAfterRead
-                )
-            }
-        case .image:
-            if message.chatImages.isEmpty {
-                Text("图片暂时不可用")
-                    .font(Theme.F.caption)
-                    .foregroundStyle(Theme.C.textMuted)
-            } else {
-                ChatImagesBubble(
-                    ownerID: session.me?.id ?? 0,
-                    peerID: profile.id,
-                    images: message.chatImages,
-                    width: 260,
-                    onImageTap: onImageTap
-                )
-                .id("letter-images-\(message.id)")
-                .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
-                .accessibilityLabel(
-                    L10n.format(
-                        isMine ? "我发送的图片，共 %lld 张" : "收到的图片，共 %lld 张",
-                        Int64(message.chatImages.count)
-                    )
-                )
-            }
-        case .voice:
-            if let voice = message.voice {
-                voiceBubble(voice, isMine: false)
-            } else {
-                Text("语音暂时不可用")
-                    .font(Theme.F.caption)
-                    .foregroundStyle(Theme.C.textMuted)
-            }
-        case .letter:
-            letterSegmentsContent(message, isMine: isMine, onImageTap: onImageTap)
-        }
-    }
-
-    /// 信纸内按段落顺序呈现：文字、整幅图片、长方形语音框交错。
-    @ViewBuilder
-    private func letterSegmentsContent(
-        _ message: ChatMessage,
-        isMine: Bool,
-        onImageTap: @escaping (UIImage, String) -> Void
-    ) -> some View {
-        let selectable = !message.isBurnAfterRead
-        VStack(alignment: .leading, spacing: Theme.S.md) {
-            ForEach(Array(message.letterSegments.enumerated()), id: \.offset) { _, segment in
-                if segment.isText, let text = segment.text, !text.isEmpty {
-                    SelectableText(
-                        text: text,
-                        size: 16.5,
-                        serif: true,
-                        color: Color(hex: 0x453B32),
-                        lineSpacing: 10,
-                        selectable: selectable
-                    )
-                } else if segment.isImage, let imageID = segment.id {
-                    ChatImagesBubble(
-                        ownerID: session.me?.id ?? 0,
-                        peerID: profile.id,
-                        images: [ChatImageAttachment(id: imageID)],
-                        width: 300,
-                        onImageTap: onImageTap
-                    )
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
-                    .accessibilityLabel("信中的图片，轻点全屏查看")
-                } else if segment.isVoice, let voiceID = segment.id {
-                    letterVoiceBar(
-                        ChatVoiceAttachment(id: voiceID, durationMs: segment.durationMs ?? 0),
-                        isMine: isMine
-                    )
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// 长方形语音框：波纹 + 时长，点击播放/暂停。
-    private func letterVoiceBar(_ voice: ChatVoiceAttachment, isMine: Bool) -> some View {
-        Button {
-            Task {
-                guard let ownerID = session.me?.id else { return }
-                await voicePlayer.toggle(ownerID: ownerID, peerID: profile.id, voice: voice)
-            }
-        } label: {
-            HStack(spacing: Theme.S.md) {
-                if voicePlayer.downloadingID == voice.id {
-                    ProgressView().tint(Theme.C.accent)
-                } else {
-                    Image(systemName: voiceIcon(for: voice))
-                        .font(.system(size: 15, weight: .semibold))
-                }
-                Image(systemName: "waveform")
-                    .font(.system(size: 20, weight: .medium))
-                if voicePlayer.playingID == voice.id {
-                    ProgressView(value: voicePlayer.progress)
-                        .tint(Theme.C.accent)
-                } else {
-                    Spacer(minLength: 0)
-                }
-                Text(voice.durationText)
-                    .font(Theme.F.caption)
-                    .monospacedDigit()
-            }
-            .foregroundStyle(Theme.C.text)
-            .padding(.vertical, 12)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.C.accentSoft)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous)
-                    .stroke(Theme.C.borderSoft, lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .contentShape(Rectangle())
-        .disabled(voicePlayer.downloadingID != nil)
-        .accessibilityLabel(L10n.format(isMine ? "我发送的语音，时长 %@" : "收到的语音，时长 %@", voice.durationText))
-        .accessibilityHint(L10n.string(voicePlayer.playingID == voice.id && !voicePlayer.isPaused ? "轻点暂停播放" : "轻点播放"))
-    }
-
-    /// 历史页底部只留写信入口，不遮挡往来信件；点钢笔才打开写信页。
-    private var letterWriteBar: some View {
-        VStack(spacing: 0) {
-            PostRule()
-            Button {
-                letterToolbarRevealed = false
-                showLetterComposer = true
-            } label: {
-                HStack(spacing: Theme.S.md) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.C.accent)
-                    Text(L10n.format("给 %@ 写一封信", profile.displayName))
-                        .font(Theme.F.body)
-                        .foregroundStyle(Theme.C.textMuted)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 18)
-                .frame(minHeight: 52)
-                .background(Theme.C.surface)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(Theme.C.borderSoft, lineWidth: 1))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, Theme.S.screenH)
-            .padding(.vertical, 10)
-            .accessibilityLabel(L10n.format("给 %@ 写一封信", profile.displayName))
-        }
-        .background(Theme.C.bg)
-    }
-
     /// 写信页按设计稿：收信人一行在信纸外，整幅大信纸占满页面，
     /// 底部只有一个寄出按钮；点信纸开始写才弹键盘并出现按键选项。
     private var letterComposerSheet: some View {
@@ -1433,11 +1132,7 @@ struct ChatView: View {
                 Button {
                     resignLetterKeyboard()
                     letterToolbarRevealed = false
-                    if isDirectComposerEntry {
-                        dismiss()
-                    } else {
-                        showLetterComposer = false
-                    }
+                    showLetterComposer = false
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
@@ -1812,13 +1507,31 @@ struct ChatView: View {
     }
 
 
-        // MARK: - 旧气泡呈现（保留停用，勿删；presentation 改回 .bubble 即启用）
+    // MARK: - 气泡聊天呈现（默认形态）
 
     @ViewBuilder
     private func messageRow(_ message: ChatMessage) -> some View {
         let isMine = message.senderId == session.me?.id
         if GentleStatusMessage.isStatusMessage(message.content) {
             EmptyView()
+        } else if message.isBurnPlaceholder {
+            burnPlaceholderRow(message, isMine: isMine)
+        } else if message.isBurnAfterRead && !isMine {
+            // 收到的阅后即焚信在聊天流里只露密封卡，正文不进列表；
+            // 轻点打开阅读页，读完合上才焚毁。长按只有「不打开，
+            // 直接焚毁」——不可复制/转发/分享/举报（见 sealedBurnLetterCard）。
+            HStack(alignment: .bottom, spacing: Theme.S.sm) {
+                sealedBurnLetterCard(message)
+                    .padding(.horizontal, Theme.S.md)
+                    .background(Theme.C.chatIncoming)
+                    .clipShape(bubbleShape(isMine: false))
+                    .overlay {
+                        bubbleShape(isMine: false)
+                            .stroke(Theme.C.borderSoft, lineWidth: 1)
+                    }
+                Spacer(minLength: Theme.S.xxl)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             HStack(alignment: .bottom, spacing: Theme.S.sm) {
             if isMine {
@@ -1842,15 +1555,15 @@ struct ChatView: View {
 
                     messageContent(message, isMine: isMine)
                         .contextMenu {
-                            // 气泡形态保留停用；若以后启用，阅后即焚信同样
-                            // 禁用复制/转发/举报，且需先补密封卡打开流程。
-                            if !message.isBurnAfterRead,
-                               message.kind == .text || message.kind == .letter {
+                            // 长按菜单承接旧左滑的复制/转发/删除与展开里的举报，
+                            // 功能不丢。阅后即焚禁用复制/转发/举报；
+                            // 投递中附件 id 可能变化，等投递结束才允许转发/删除。
+                            if let text = copyableLetterText(message) {
                                 Button("复制", systemImage: "doc.on.doc") {
-                                    UIPasteboard.general.string = message.kind == .letter ? message.letterText : message.content
+                                    UIPasteboard.general.string = text
                                 }
                             }
-                            if !message.isBurnAfterRead {
+                            if !message.isBurnAfterRead, message.deliveryState != .sending {
                                 Button("转发", systemImage: "arrowshape.turn.up.right") {
                                     forwardingMessage = message
                                 }
@@ -1860,8 +1573,10 @@ struct ChatView: View {
                                     messagePendingReport = message
                                 }
                             }
-                            Button("删除", systemImage: "trash", role: .destructive) {
-                                messagePendingDeletion = message
+                            if message.deliveryState != .sending {
+                                Button("删除", systemImage: "trash", role: .destructive) {
+                                    messagePendingDeletion = message
+                                }
                             }
                         }
                 }
@@ -1908,23 +1623,29 @@ struct ChatView: View {
     private func messageContent(_ message: ChatMessage, isMine: Bool) -> some View {
         switch message.kind {
         case .text:
-            Text(message.content)
-                .font(Theme.F.body)
-                .foregroundStyle(isMine ? Theme.C.onAccent : Theme.C.text)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 11)
-                .padding(.horizontal, 16)
-                .background(isMine ? Theme.C.chatOutgoing : Theme.C.chatIncoming)
-                .clipShape(bubbleShape(isMine: isMine))
-                .overlay {
-                    if !isMine {
-                        bubbleShape(isMine: false)
-                            .stroke(Theme.C.borderSoft, lineWidth: 1)
+            if !message.isBurnAfterRead,
+               let reference = SharedMomentReference(messageText: message.content) {
+                SharedMomentCard(reference: reference)
+                    .frame(maxWidth: 260, alignment: .leading)
+            } else {
+                Text(message.content)
+                    .font(Theme.F.body)
+                    .foregroundStyle(isMine ? Theme.C.onAccent : Theme.C.text)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 11)
+                    .padding(.horizontal, 16)
+                    .background(isMine ? Theme.C.chatOutgoing : Theme.C.chatIncoming)
+                    .clipShape(bubbleShape(isMine: isMine))
+                    .overlay {
+                        if !isMine {
+                            bubbleShape(isMine: false)
+                                .stroke(Theme.C.borderSoft, lineWidth: 1)
+                        }
                     }
-                }
-                .shadow(color: isMine ? .clear : Theme.C.shadow, radius: 4, y: 1)
-                .accessibilityLabel(L10n.format("%@：%@", isMine ? L10n.string("我") : profile.displayName, message.content))
+                    .shadow(color: isMine ? .clear : Theme.C.shadow, radius: 4, y: 1)
+                    .accessibilityLabel(L10n.format("%@：%@", isMine ? L10n.string("我") : profile.displayName, message.content))
+            }
         case .image:
             if message.chatImages.isEmpty {
                 unavailableMediaBubble("图片暂时不可用", isMine: isMine)
@@ -1960,14 +1681,68 @@ struct ChatView: View {
                 unavailableMediaBubble("语音暂时不可用", isMine: isMine)
             }
         case .letter:
-            // 气泡形态保留停用；慢信在气泡里只显示文字预览。
+            letterBubbleContent(message, isMine: isMine)
+        }
+    }
+
+    /// 旧的长信（多段信件）在聊天流里按内容段落顺序呈现：
+    /// 文字段、图片段、语音段交错，整封在一个气泡里；
+    /// 点图片仍进全屏查看器（普通信可转发单图/收藏/删单图，
+    /// 阅后即焚不走这里——收到的走密封卡，自己寄出的走灰烬占位）。
+    @ViewBuilder
+    private func letterBubbleContent(_ message: ChatMessage, isMine: Bool) -> some View {
+        if message.letterSegments.isEmpty {
             Text(message.previewText)
                 .font(Theme.F.body)
                 .foregroundStyle(isMine ? Theme.C.onAccent : Theme.C.text)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 11)
                 .padding(.horizontal, 16)
                 .background(isMine ? Theme.C.chatOutgoing : Theme.C.chatIncoming)
                 .clipShape(bubbleShape(isMine: isMine))
+        } else {
+            VStack(alignment: .leading, spacing: Theme.S.sm) {
+                ForEach(Array(message.letterSegments.enumerated()), id: \.offset) { _, segment in
+                    if segment.isText, let text = segment.text, !text.isEmpty {
+                        Text(text)
+                            .font(Theme.F.body)
+                            .foregroundStyle(isMine ? Theme.C.onAccent : Theme.C.text)
+                            .lineSpacing(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if segment.isImage, let imageID = segment.id {
+                        ChatImagesBubble(
+                            ownerID: session.me?.id ?? 0,
+                            peerID: profile.id,
+                            images: [ChatImageAttachment(id: imageID)],
+                            width: 220,
+                            onImageTap: { image, attachmentID in
+                                fullScreenImage = ChatFullScreenImage(
+                                    image: image, message: message, attachmentID: attachmentID
+                                )
+                            }
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
+                        .accessibilityLabel("信中的图片，轻点全屏查看")
+                    } else if segment.isVoice, let voiceID = segment.id {
+                        voiceBubble(
+                            ChatVoiceAttachment(id: voiceID, durationMs: segment.durationMs ?? 0),
+                            isMine: isMine
+                        )
+                    }
+                }
+            }
+            .padding(.vertical, 11)
+            .padding(.horizontal, 16)
+            .background(isMine ? Theme.C.chatOutgoing : Theme.C.chatIncoming)
+            .clipShape(bubbleShape(isMine: isMine))
+            .overlay {
+                if !isMine {
+                    bubbleShape(isMine: false)
+                        .stroke(Theme.C.borderSoft, lineWidth: 1)
+                }
+            }
+            .shadow(color: isMine ? .clear : Theme.C.shadow, radius: 4, y: 1)
         }
     }
 
@@ -2115,7 +1890,7 @@ struct ChatView: View {
                 .background(canSend ? Theme.C.accentBtn : Color(hex: 0xD58A68))
                 .clipShape(Circle())
                 .disabled(!canSend || composerSending)
-                .accessibilityLabel(L10n.string(pendingImages.isEmpty ? "发送慢信" : "发送图片"))
+                .accessibilityLabel(L10n.string(pendingImages.isEmpty ? "发送信息" : "发送图片"))
             }
         }
         .padding(.horizontal, Theme.S.screenH)
@@ -2142,6 +1917,27 @@ struct ChatView: View {
                 Label("拍照", systemImage: "camera")
             }
             .disabled(!ChatCameraAccess.isAvailable)
+            if !composerVisible {
+                // 写长信/阅后即焚保留信纸入口：短句直接发，
+                // 长的、想焚毁的进信纸慢慢写。
+                Divider()
+                Button {
+                    composerFocused = false
+                    letterBurnAfterRead = false
+                    letterToolbarRevealed = false
+                    showLetterComposer = true
+                } label: {
+                    Label("写一封长信", systemImage: "envelope")
+                }
+                Button {
+                    composerFocused = false
+                    letterBurnAfterRead = true
+                    letterToolbarRevealed = false
+                    showLetterComposer = true
+                } label: {
+                    Label("阅后即焚的信", systemImage: "flame")
+                }
+            }
         } label: {
             if preparingImages {
                 ProgressView()
@@ -2151,8 +1947,8 @@ struct ChatView: View {
             }
         }
         .disabled(composerSending || preparingImages || remainingImageSlots == 0
-            || (presentation == .bubble && pendingVoice != nil))
-        .accessibilityLabel(presentation == .letter ? "插入图片" : "添加图片")
+            || (!composerVisible && pendingVoice != nil))
+        .accessibilityLabel(composerVisible ? "插入图片" : "添加图片或写长信")
     }
 
     private func composerIcon(_ name: String) -> some View {
@@ -2257,7 +2053,7 @@ struct ChatView: View {
     }
 
     private var remainingImageSlots: Int {
-        let used = presentation == .letter ? letterImageCount : pendingImages.count
+        let used = composerVisible ? letterImageCount : pendingImages.count
         return max(0, ChatImagePreparer.maximumCount - used)
     }
 
@@ -2274,7 +2070,7 @@ struct ChatView: View {
         for item in items.prefix(capacity) {
             if let image = await ChatImagePreparer.prepare(item) { prepared.append(image) }
         }
-        if presentation == .letter {
+        if composerVisible {
             insertLetterBlocks(prepared.map { LetterDraftBlock(image: $0) })
         } else {
             pendingImages.append(contentsOf: prepared)
@@ -2296,7 +2092,7 @@ struct ChatView: View {
             actionError = L10n.string("这张照片没能准备好，请重新拍摄")
             return
         }
-        if presentation == .letter {
+        if composerVisible {
             insertLetterBlock(LetterDraftBlock(image: prepared))
         } else {
             pendingImages.append(prepared)
@@ -2344,8 +2140,7 @@ struct ChatView: View {
     private func restoreLetterDraft(ownerID: Int) {
         guard !letterDraftRestored else { return }
         letterDraftRestored = true
-        guard presentation == .letter,
-              let draft = LetterDraftStore.load(ownerID: ownerID, peerID: profile.id)
+        guard let draft = LetterDraftStore.load(ownerID: ownerID, peerID: profile.id)
         else { return }
         // 恢复只覆盖未动过的初始信纸（空或入口预填），不吞用户刚打的字。
         let untouched = letterBlocks.count == 1
@@ -2391,7 +2186,7 @@ struct ChatView: View {
     }
 
     private func scheduleLetterDraftSave() {
-        guard letterDraftRestored, !letterDraftSuppressed, presentation == .letter else { return }
+        guard letterDraftRestored, !letterDraftSuppressed else { return }
         letterDraftSaveTask?.cancel()
         letterDraftSaveTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(400))
@@ -2401,7 +2196,7 @@ struct ChatView: View {
     }
 
     private func flushLetterDraftSave() {
-        guard letterDraftRestored, !letterDraftSuppressed, presentation == .letter else { return }
+        guard letterDraftRestored, !letterDraftSuppressed else { return }
         letterDraftSaveTask?.cancel()
         saveLetterDraftNow()
     }
@@ -2438,6 +2233,17 @@ struct ChatView: View {
             && segments.first?.text == initialDraftText
             && !letterBurnAfterRead && !letterAssistantUsed
         if untouchedPrefill { return }
+        // 信纸是空的（或只在气泡里打字）：清掉旧草稿，不存空信纸。
+        let hasContent = segments.contains {
+            $0.kind != .text
+                || !($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        if !hasContent {
+            if let ownerID = session.me?.id {
+                LetterDraftStore.clear(ownerID: ownerID, peerID: profile.id)
+            }
+            return
+        }
         LetterDraftStore.save(
             LetterDraft(
                 segments: segments,
@@ -2494,7 +2300,7 @@ struct ChatView: View {
         guard !isSendingComposer else { return }
         isSendingComposer = true
         defer { isSendingComposer = false }
-        if presentation == .letter {
+        if composerVisible {
             // 拼音尚在组字时直接寄出：先让组字段落字并回调同步，
             // 回调到达才读草稿，不丢字；无组字时不等待直接寄。
             // 落字不收键盘，寄出失败用户可继续写；成功后走原有
@@ -2514,10 +2320,8 @@ struct ChatView: View {
                 focusedLetterBlockID = nil
                 resignLetterKeyboard()
                 letterToolbarRevealed = false
-                directComposerConsumed = true
-                hasPositionedInitialMessage = false
-                expandedLetterID = nil
                 showLetterComposer = false
+                scrollToBottomToken += 1
             }
             return
         }
@@ -2527,7 +2331,8 @@ struct ChatView: View {
         }
         if await vm.send(draft) {
             draft = ""
-            composerFocused = false
+            // 直来直往聊天：发完保留键盘、滚到最下面最新消息。
+            scrollToBottomToken += 1
         }
     }
 
@@ -2558,7 +2363,7 @@ struct ChatView: View {
             pendingImages = []
             selectedPhotoItems = []
             imageDraftIdentity.reset()
-            composerFocused = false
+            scrollToBottomToken += 1
         }
     }
 
@@ -2618,6 +2423,7 @@ struct ChatView: View {
     private func delete(_ message: ChatMessage) async {
         do {
             try await vm.delete(message)
+            await AppBadgeCenter.shared.refreshUnread()
         } catch {
             actionError = error.localizedDescription
         }
@@ -2647,6 +2453,7 @@ struct ChatView: View {
                 )
             }
             session.markUserBlocked(profile.id)
+            await AppBadgeCenter.shared.refreshUnread()
             dismiss()
         } catch {
             actionError = error.localizedDescription
@@ -2662,6 +2469,7 @@ struct ChatView: View {
                 LetterDraftStore.clear(ownerID: ownerID, peerID: profile.id)
                 await ChatLocalStore.shared.removeConversation(ownerID: ownerID, peerID: profile.id)
             }
+            await AppBadgeCenter.shared.refreshUnread()
             dismiss()
         } catch {
             actionError = error.localizedDescription
@@ -2694,12 +2502,6 @@ enum GentleStatusMessage {
 
     static func latestVisibleMessageID(in messages: [ChatMessage]) -> String? {
         messages.last(where: { !isStatusMessage($0.content) })?.id
-    }
-}
-
-enum ChatInitialScroll {
-    static func target(hasPositioned: Bool, latestVisibleMessageID: String?) -> String? {
-        hasPositioned ? nil : latestVisibleMessageID
     }
 }
 
@@ -3650,7 +3452,7 @@ final class ChatVM: ObservableObject {
             return false
         }
         guard content.count <= Self.maximumLength else {
-            sendError = L10n.format("一封慢信最多 %lld 字", Int64(Self.maximumLength))
+            sendError = L10n.format("一条信息最多 %lld 字", Int64(Self.maximumLength))
             return false
         }
 
@@ -3744,10 +3546,10 @@ final class ChatVM: ObservableObject {
             return false
         }
         guard textCount <= Self.maximumLength else {
-            sendError = L10n.format("一封慢信最多 %lld 字", Int64(Self.maximumLength))
+            sendError = L10n.format("一封信最多 %lld 字", Int64(Self.maximumLength))
             return false
         }
-        let preview = segments.first(where: \.isText)?.text ?? L10n.string("[慢信]")
+        let preview = segments.first(where: \.isText)?.text ?? L10n.string("[信息]")
         let queued = ChatMessage(
             id: UUID().uuidString.lowercased(),
             senderId: ownerID,

@@ -357,6 +357,25 @@ actor ChatLocalStore {
         return result
     }
 
+    /// 全部会话的本机消息（按对方 id 分组），供本机未读计数；
+    /// 未读水位只存本机，绝不向对方显示已读回执。
+    func messagesByPeer(ownerID: Int) throws -> [Int: [ChatMessage]] {
+        let accountURL = accountURL(ownerID: ownerID)
+        guard let peers = try? FileManager.default.contentsOfDirectory(
+            at: accountURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [:] }
+        var result: [Int: [ChatMessage]] = [:]
+        for peerURL in peers {
+            guard let peerID = Int(peerURL.lastPathComponent), peerID > 0 else { continue }
+            // 单个会话文件损坏不拖垮全部未读计数。
+            let messages = (try? messages(ownerID: ownerID, peerID: peerID)) ?? []
+            if !messages.isEmpty { result[peerID] = messages }
+        }
+        return result
+    }
+
     func profiles(ownerID: Int) throws -> [PublicProfile] {
         let accountURL = accountURL(ownerID: ownerID)
         guard let peers = try? FileManager.default.contentsOfDirectory(

@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// 慢信里的「帮我想想」：DeepSeek AI 助手，明牌标注。
+/// 信息里的「帮我想想」：DeepSeek AI 助手，明牌标注。
 ///
 /// 边界（产品决定，不要改松）：
-/// - 只出现在慢信对话内，不进遇见广场；
+/// - 只出现在信息对话内，不进遇见广场；
 /// - 只发送用户在这里确认的文字（草稿或主动填写的上下文），不带聊天记录；
 /// - 首次使用必须明示第三方 AI（DeepSeek）并征得同意，同意状态只存本机；
 /// - 建议点选后只填入输入框，绝不自动发送，用户可以再改、再决定发不发。
@@ -81,7 +81,7 @@ struct AssistantPolishSheet: View {
                     .foregroundStyle(Theme.C.textSoft)
                     .lineSpacing(Theme.bodyLineSpacing)
 
-                Text("建议只会填入输入框，不会自动发送。你可以改完再决定发不发。不同意也没关系，慢信照常使用。")
+                Text("建议只会填入输入框，不会自动发送。你可以改完再决定发不发。不同意也没关系，信息照常使用。")
                     .font(Theme.F.body)
                     .foregroundStyle(Theme.C.textSoft)
                     .lineSpacing(Theme.bodyLineSpacing)

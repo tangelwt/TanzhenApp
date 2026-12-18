@@ -342,8 +342,13 @@ actor API {
                           body: ["token": token, "environment": environment])
     }
 
-    func unregisterPushToken() async throws {
-        _ = try await raw("/api/devices/push-token", method: "DELETE")
+    /// 带 token 只注销这台设备；不带则注销该账号全部设备（服务端语义）。
+    func unregisterPushToken(token: String? = nil) async throws {
+        if let token, !token.isEmpty {
+            _ = try await raw("/api/devices/push-token", method: "DELETE", body: ["token": token])
+        } else {
+            _ = try await raw("/api/devices/push-token", method: "DELETE")
+        }
     }
 
     // MARK: - 我

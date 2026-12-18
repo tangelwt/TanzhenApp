@@ -26060,6 +26060,995 @@
           }
         }
       }
+    },
+    "信息": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지"
+          }
+        }
+      }
+    },
+    "发信息": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send a message"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージを送る"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지 보내기"
+          }
+        }
+      }
+    },
+    "给 %@ 发信息": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Message %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ にメッセージを送る"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 님께 메시지 보내기"
+          }
+        }
+      }
+    },
+    "还没有信息": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No messages yet"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージはまだありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 메시지가 없어요"
+          }
+        }
+      }
+    },
+    "信息是发给同频的人的。先去遇见一个人，成为同频后再发信息。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages are for people you're in tune with. First, meet someone in Encounter; once you've become kindred, you can message each other."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージは、同じ波長の人に送るものです。まず出会いで誰かと出会い、同じ波長になってからメッセージを送ってください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지는 같은 결의 사람에게 보내는 것입니다. 먼저 만남에서 누군가를 만나고, 같은 결이 된 뒤에 메시지를 보내 주세요."
+          }
+        }
+      }
+    },
+    "发给谁": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Who to?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誰に送りますか"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "누구에게 보낼까요"
+          }
+        }
+      }
+    },
+    "%lld 条未读信息": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld unread messages"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未読メッセージ %lld 件"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "읽지 않은 메시지 %lld개"
+          }
+        }
+      }
+    },
+    "对方接受邀请后，你们就可以互发信息。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once they accept, you can message each other."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手が招待を受け入れると、メッセージを交わせます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "상대가 초대를 수락하면 서로 메시지를 주고받을 수 있어요."
+          }
+        }
+      }
+    },
+    "好，开启": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK, turn on"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "はい、オンにする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "좋아요, 켜기"
+          }
+        }
+      }
+    },
+    "先不用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今はしない"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금은 안 할래요"
+          }
+        }
+      }
+    },
+    "有人想认识你、有人给你写信时，轻轻提醒你一次。不带正文，你也可以随时在设置里关掉。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A gentle reminder when someone wants to meet you or writes to you. No message content is shown, and you can turn it off anytime in Settings."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誰かがあなたと知り合いたいときや、手紙をくれたときに、そっと一度お知らせします。本文は表示されず、設定でいつでもオフにできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "누군가 당신을 알고 싶어 하거나 편지를 보낼 때, 살며시 한 번 알려 드립니다. 본문은 표시되지 않으며, 설정에서 언제든 끌 수 있어요."
+          }
+        }
+      }
+    },
+    "有人想认识你、有人给你写信时，轻轻提醒你一次。不带正文；邀请和未读信息会在页签与图标上显示数量。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A gentle reminder when someone wants to meet you or writes to you. No message content is shown; pending invitations and unread messages show a count on the tabs and app icon."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誰かがあなたと知り合いたいときや、手紙をくれたときに、そっと一度お知らせします。本文は表示されません。保留中の招待と未読メッセージの数は、タブとアプリアイコンに表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "누군가 당신을 알고 싶어 하거나 편지를 보낼 때, 살며시 한 번 알려 드립니다. 본문은 표시되지 않으며, 대기 중인 초대와 읽지 않은 메시지의 수는 탭과 앱 아이콘에 표시됩니다."
+          }
+        }
+      }
+    },
+    "你们的信息会一并清除。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your messages will also be cleared."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "お二人のメッセージもあわせて削除されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "두 분의 메시지도 함께 삭제됩니다."
+          }
+        }
+      }
+    },
+    "拉黑后，你们看不到彼此的公开片刻、不能继续发送消息，已有信息也会被清除。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After blocking, neither of you can see the other's public Moments or send messages. Existing messages will also be cleared."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブロックすると、お互いの公開されたひとときが見えなくなり、メッセージも送れなくなります。既存のメッセージも消去されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "차단하면 서로의 공개된 순간을 볼 수 없고, 메시지도 보낼 수 없게 됩니다. 기존 메시지도 삭제됩니다."
+          }
+        }
+      }
+    },
+    "结束同频会删除这段信息。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ending the connection deletes this conversation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "つながりを終えると、この会話は削除されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결을 끝내면 이 대화가 삭제됩니다."
+          }
+        }
+      }
+    },
+    "发送信息": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send message"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージを送る"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지 보내기"
+          }
+        }
+      }
+    },
+    "一条信息最多 %lld 字": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A message can contain up to %lld characters"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージ1件は最大 %lld 文字までです"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지 한 개는 최대 %lld자까지입니다"
+          }
+        }
+      }
+    },
+    "一封信最多 %lld 字": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A letter can contain up to %lld characters"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手紙1通は最大 %lld 文字までです"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "편지 한 통은 최대 %lld자까지입니다"
+          }
+        }
+      }
+    },
+    "[信息]": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Message]"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[メッセージ]"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[메시지]"
+          }
+        }
+      }
+    },
+    "写一封长信": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write a long letter"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長い手紙を書く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "긴 편지 쓰기"
+          }
+        }
+      }
+    },
+    "阅后即焚的信": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burn-after-reading letter"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読んだら消える手紙"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "읽으면 사라지는 편지"
+          }
+        }
+      }
+    },
+    "添加图片或写长信": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a photo or write a long letter"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を追加するか、長い手紙を書く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진을 추가하거나 긴 편지 쓰기"
+          }
+        }
+      }
+    },
+    "建议只会填入输入框，不会自动发送。你可以改完再决定发不发。不同意也没关系，信息照常使用。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestions only fill the text box; nothing is sent automatically. You can edit and decide whether to send. If you decline, messaging works as usual."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提案は入力欄に入るだけで、自動送信はされません。直してから送るかどうか決められます。同意しなくても、メッセージは通常どおり使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제안은 입력창에만 채워지고 자동으로 전송되지 않습니다. 고친 뒤 보낼지 결정할 수 있어요. 동의하지 않아도 메시지는 평소처럼 사용할 수 있습니다."
+          }
+        }
+      }
+    },
+    "「同频」是你的联系人。认真回应过彼此，或扫码、输探真 ID 发出邀请，对方同意后才成为同频，并打开一对一信息。信息可以直接发短句、图片和语音，想写长的也可以写一封长信；没有在线、没有已读回执、没有催回复，想好再回就好。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Same wavelength” connections are your contacts. You become connected only after thoughtfully responding to each other, or after an invitation by QR code or TalkZen ID is accepted, and then one-to-one messaging opens. You can send short messages, photos and voice notes directly, or write a long letter when you have more to say. There is no online status, no read receipts, and no urging you to reply. Take your time and reply when you are ready."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「同じ波長」はあなたの連絡先です。互いに丁寧に返し合った人、またはQRコードやTalkZen IDで招待し、相手が同意した人だけが同じ波長になり、一対一のメッセージが開きます。短い文や画像、音声をそのまま送ることも、長い手紙を書くこともできます。オンライン表示も既読表示も、返信の催促もありません。考えてから返せば大丈夫です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「같은 결」은 당신의 연락처입니다. 서로 진심으로 답을 주고받았거나, QR 코드나 TalkZen ID로 초대해 상대가 동의한 뒤에야 같은 결이 되고 일대일 메시지가 열립니다. 짧은 문장이나 사진, 음성을 바로 보낼 수도 있고, 긴 편지를 쓸 수도 있어요. 접속 표시도 읽음 표시도, 답을 재촉하는 일도 없습니다. 생각한 뒤에 답하면 됩니다."
+          }
+        }
+      }
+    },
+    "不催你回来。通知只在收到信息或同频邀请时轻轻提醒一次，不带正文；待处理的邀请和未读信息会显示数量，处理或读完就消失，可以在设置里关掉。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We don't nag you to come back. Notifications gently remind you once when a message or a kindred invitation arrives, with no content shown. Pending invitations and unread messages show a count that clears once you handle or read them. You can turn this off in Settings."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "戻ってくるよう催促はしません。通知は、メッセージや同じ波長の招待を受け取ったときに一度だけそっとお知らせし、本文は表示されません。保留中の招待と未読メッセージの数が表示され、対応したり読んだりすると消えます。設定でオフにできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "돌아오라고 재촉하지 않습니다. 알림은 메시지나 같은 결의 초대를 받을 때 한 번만 살며시 알려 주며, 본문은 표시되지 않습니다. 대기 중인 초대와 읽지 않은 메시지의 수가 표시되고, 처리하거나 읽으면 사라집니다. 설정에서 끌 수 있어요."
+          }
+        }
+      }
+    },
+    "两条路：一是先在遇见里认真回应对方的片刻，之后就可以邀请成为同频；二是在「同频」里扫码或输入探真 ID，附上一句认识请求。对方同意后才可以互发信息；对方不回应或拒绝，你不会收到通知，这是故意的——不让任何人难堪。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two ways: first, thoughtfully respond to someone's Moment in Encounter, then invite them to connect; or scan a code or enter a TalkZen ID under Connections with a short introduction. Only after they agree can you message each other. If they don't respond or decline, you won't be notified — that's deliberate, so no one is put on the spot."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方法は二つあります。一つは、出会いで相手のひとときに丁寧に答えてから招待すること。もう一つは、「同じ波長」でQRコードを読み取るかTalkZen IDを入力し、一言添えてお願いすることです。相手が同意して初めてメッセージを交わせます。返事がなかったり断られたりしても通知は来ません。誰も気まずくならないための仕様です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "방법은 두 가지입니다. 하나는 만남에서 상대의 순간에 진심으로 답한 뒤 초대하는 것, 다른 하나는 '같은 결'에서 QR 코드를 스캔하거나 TalkZen ID를 입력해 한마디와 함께 요청하는 것입니다. 상대가 동의한 뒤에야 메시지를 주고받을 수 있어요. 응답이 없거나 거절해도 알림은 오지 않습니다. 누구도 난처하지 않도록 일부러 그렇게 만들었어요."
+          }
+        }
+      }
+    },
+    "信息怎么用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using Messages"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージの使い方"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지 사용법"
+          }
+        }
+      }
+    },
+    "信息像聊天：底部输入框直接发短句，也可以发图片和语音。想写长的，点输入框旁的加号选「写一封长信」，整幅信纸，写完点「寄出这封信」，信里可以插图片和语音。底栏的星星是「帮我想想」AI 助手，帮你润色或想开口——用不用完全由你，首次使用会先征得同意，之后也能撤回。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages work like a chat: send short lines from the box at the bottom, or photos and voice notes. For something longer, tap the plus beside the box and choose “Write a long letter” — a full sheet of letter paper; tap “Send this letter” when you're done. Letters can include photos and voice notes. The star is the “Help me think” AI assistant for polishing or finding an opening line — entirely up to you, with consent asked first and revocable anytime."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージはチャットのように使えます。下の入力欄から短い文を送ったり、画像や音声を送ったりできます。長く書きたいときは、入力欄の横のプラスから「長い手紙を書く」を選んでください。一枚の便箋に書き、終わったら「この手紙を送る」をタップします。手紙には画像や音声も入れられます。星マークは「考えを手伝って」AIアシスタントで、推敲や最初の一言を手伝います。使うかどうかは自由で、最初に同意を確認し、いつでも撤回できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지는 채팅처럼 사용할 수 있어요. 아래 입력창에서 짧은 문장을 바로 보내거나 사진과 음성을 보낼 수 있습니다. 길게 쓰고 싶다면 입력창 옆의 더하기를 눌러 '긴 편지 쓰기'를 선택하세요. 한 장의 편지지에 쓰고, 다 쓰면 '이 편지 보내기'를 누르면 됩니다. 편지에는 사진과 음성도 넣을 수 있어요. 별표는 '생각 도와줘' AI 도우미로, 다듬기나 첫마디를 도와줍니다. 사용할지는 전적으로 당신의 선택이며, 처음에 동의를 묻고 언제든 철회할 수 있어요."
+          }
+        }
+      }
+    },
+    "加号里还有「阅后即焚的信」：对方读完合上，这封信就化作灰烬，双方都不再保留正文。截图和拍照防不住，它不是绝对保密，请只写你愿意被这样留下的内容。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The plus menu also has a “burn-after-reading letter”: once the other person reads and closes it, the letter turns to ash and neither side keeps the text. Screenshots and photos can't be prevented, so it isn't absolute secrecy — only write what you're comfortable leaving this way."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プラスメニューには「読んだら消える手紙」もあります。相手が読んで閉じると手紙は灰になり、どちらにも本文は残りません。スクリーンショットや撮影は防げないので、絶対の秘密ではありません。この形で残してよいことだけを書いてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "더하기 메뉴에는 '읽으면 사라지는 편지'도 있어요. 상대가 읽고 닫으면 편지는 재가 되고, 양쪽 모두 본문이 남지 않습니다. 스크린샷과 촬영은 막을 수 없어 절대적인 비밀은 아니니, 이런 방식으로 남겨도 괜찮은 내용만 써 주세요."
+          }
+        }
+      }
+    },
+    "不会。探真只在收到信息、收到同频邀请时提醒一次，不带正文、不重复催。注册完成时会先说明用途再请你决定开不开；待处理的邀请和未读信息会在页签和图标上显示数量，处理或读完就消失。不想要的话，在「我的角落」设置里关掉温和提醒即可。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No. TalkZen reminds you once when a message or a kindred invitation arrives, with no content shown and no repeated nudges. After registration we explain what it's for before asking you to decide. Pending invitations and unread messages show a count on the tabs and app icon, clearing once you handle or read them. If you don't want it, turn off gentle reminders in Settings under My Corner."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "うるさくありません。TalkZenは、メッセージや同じ波長の招待を受け取ったときに一度だけお知らせし、本文は表示されず、繰り返し催促もしません。登録が終わったときに用途を説明してから、オンにするか決めてもらいます。保留中の招待と未読メッセージの数はタブとアプリアイコンに表示され、対応したり読んだりすると消えます。不要な場合は「私のコーナー」の設定でやさしいお知らせをオフにしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시끄럽지 않아요. 탐진은 메시지나 같은 결의 초대를 받을 때 한 번만 알려 주고, 본문은 표시되지 않으며, 반복해서 재촉하지도 않습니다. 가입이 끝나면 용도를 먼저 설명한 뒤 켤지 결정하게 해요. 대기 중인 초대와 읽지 않은 메시지의 수는 탭과 앱 아이콘에 표시되고, 처리하거나 읽으면 사라집니다. 원하지 않으면 '나의 모서리' 설정에서 부드러운 알림을 끄면 됩니다."
+          }
+        }
+      }
+    },
+    "片刻右上角的 … 里可以举报、静音或收藏；长按某条回应、收到的信息或认识卡，也能举报。举报是匿名的。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the … at the top right of a Moment to report, mute or save it. You can also long-press a response, a received message or a profile card to report it. Reports are anonymous."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ひとときの右上の…から、通報・ミュート・保存ができます。返信や受け取ったメッセージ、自己紹介カードを長押ししても通報できます。通報は匿名です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "순간의 오른쪽 위 …에서 신고, 음소거, 저장을 할 수 있어요. 답글이나 받은 메시지, 소개 카드를 길게 눌러도 신고할 수 있습니다. 신고는 익명입니다."
+          }
+        }
+      }
+    },
+    "不要把信息内容截图、转发或公开到任何地方；阅后即焚的信尤其如此——对方是信任你才这样写。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don't screenshot, forward or publish message content anywhere — especially burn-after-reading letters. They wrote that way because they trust you."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージの内容をスクリーンショットしたり、転送したり、公開したりしないでください。読んだら消える手紙は特にそうです。相手はあなたを信頼してそう書いたのです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지 내용을 캡처하거나 전달하거나 공개하지 마세요. 읽으면 사라지는 편지는 특히 그렇습니다. 상대는 당신을 믿고 그렇게 쓴 거예요."
+          }
+        }
+      }
+    },
+    "举报是匿名的，被举报的人不会知道是谁举报的。片刻、单条回应、认识卡和收到的信息都能举报；举报信息时，只有你选中的那一条会作为证据提交。阅后即焚的信读完即焚，无法举报——遇到让你不安的焚毁信，可以直接拉黑对方。举报会进入后台人工查看，视情况移除内容或停用账号。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reports are anonymous; the person reported won't know who reported them. Moments, individual responses, profile cards and received messages can all be reported. When you report a message, only the one you selected is submitted as evidence. Burn-after-reading letters can't be reported once read — if one makes you uneasy, you can block the sender. Reports are reviewed by a person, and content may be removed or accounts suspended."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通報は匿名で、通報された人に誰が通報したかは分かりません。ひととき、個々の返信、自己紹介カード、受け取ったメッセージを通報できます。メッセージを通報すると、選んだ1件だけが証拠として提出されます。読んだら消える手紙は読後に通報できません。不安を感じたら相手をブロックしてください。通報は人が確認し、内容の削除やアカウント停止を行う場合があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "신고는 익명이며, 신고당한 사람은 누가 신고했는지 알 수 없습니다. 순간, 개별 답글, 소개 카드, 받은 메시지를 모두 신고할 수 있어요. 메시지를 신고하면 선택한 한 건만 증거로 제출됩니다. 읽으면 사라지는 편지는 읽은 뒤 신고할 수 없으니, 불안하다면 상대를 차단하세요. 신고는 사람이 확인하며, 콘텐츠 삭제나 계정 정지가 이뤄질 수 있습니다."
+          }
+        }
+      }
+    },
+    "你主动发送的信息文字、图片和语音——加密暂存在服务器上，只用于送达给你选择的同频联系人。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The message text, photos and voice notes you choose to send — stored encrypted on the server only to deliver them to the kindred contact you chose."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたが送るメッセージの文字・画像・音声——選んだ同じ波長の連絡先に届けるためだけに、サーバーに暗号化して一時保存します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "당신이 보내는 메시지의 글, 사진, 음성 — 선택한 같은 결의 연락처에게 전달하기 위해서만 서버에 암호화해 임시 보관합니다."
+          }
+        }
+      }
+    },
+    "你的回应和你提交的举报；举报信息时，仅提交你主动选择的那一条消息作为处理证据。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your responses and reports you submit; when you report a message, only the one you selected is submitted as evidence."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたの返信と提出した通報。メッセージを通報する場合は、選んだ1件だけが証拠として提出されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "당신의 답글과 제출한 신고. 메시지를 신고할 때는 선택한 한 건만 증거로 제출됩니다."
+          }
+        }
+      }
+    },
+    "推送标识——只有你打开温和提醒时，才登记这台设备的推送标识，用于把「收到一条信息／一个邀请」的提醒送到手机；提醒不带正文。关掉后即注销登记。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push identifier — only registered for this device when you turn on gentle reminders, so a “you have a message / an invitation” reminder can reach your phone. Reminders carry no content. Turning reminders off unregisters it."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プッシュ識別子——やさしいお知らせをオンにしたときだけこの端末の識別子を登録し、「メッセージ／招待が届きました」というお知らせを届けます。お知らせに本文は含まれません。オフにすると登録は解除されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "푸시 식별자 — 부드러운 알림을 켰을 때만 이 기기의 식별자를 등록해 '메시지/초대가 왔어요' 알림을 휴대폰으로 보냅니다. 알림에는 본문이 없습니다. 끄면 등록이 해제됩니다."
+          }
+        }
+      }
+    },
+    "一对一信息保存在双方各自的手机上。尚未送达的内容使用 AES-256-GCM 加密暂存在服务器；接收方完整保存并确认收到后，服务器立即清除对应消息和媒体。未读数量只记在你自己的手机上，不会告诉对方你读没读。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One-to-one messages live on each person's own phone. Undelivered content is stored on the server encrypted with AES-256-GCM; once the recipient has saved it in full and confirmed receipt, the server immediately deletes the message and its media. Unread counts are kept only on your own phone and never tell the other person whether you've read anything."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一対一のメッセージは、それぞれのスマートフォンに保存されます。未配達の内容はAES-256-GCMで暗号化してサーバーに一時保存され、受信者が完全に保存して受領を確認すると、サーバーはそのメッセージとメディアをすぐに削除します。未読数はあなたのスマートフォンの中だけに記録され、読んだかどうかを相手に知らせることはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일대일 메시지는 각자의 휴대폰에 저장됩니다. 아직 전달되지 않은 내용은 AES-256-GCM으로 암호화해 서버에 임시 보관하고, 받는 사람이 완전히 저장해 수신을 확인하면 서버는 해당 메시지와 미디어를 즉시 삭제합니다. 읽지 않은 수는 당신의 휴대폰에만 기록되며, 읽었는지 상대에게 알리지 않습니다."
+          }
+        }
+      }
+    },
+    "信息里的「帮我想想」由第三方 AI 服务 DeepSeek 提供，默认关闭、首次使用先征得你的同意。你在助手里填写的文字会发送给 DeepSeek 处理，用来生成表达建议；不会把你们的聊天记录发过去，只有你亲自选中的建议才会进入输入框。阅后即焚的信禁用 AI 助手。同意可以随时在助手页面撤回。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The “Help me think” assistant in Messages is provided by the third-party AI service DeepSeek. It's off by default and asks for your consent before first use. Text you enter in the assistant is sent to DeepSeek to generate suggestions; your chat history is not sent, and only a suggestion you personally choose enters the text box. The assistant is disabled for burn-after-reading letters. You can withdraw consent anytime on the assistant page."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージ内の「考えを手伝って」は、第三者のAIサービスDeepSeekが提供します。初期状態ではオフで、初めて使う前に同意を確認します。アシスタントに入力した文字は、提案を生成するためにDeepSeekへ送られます。チャット履歴は送られず、あなたが選んだ提案だけが入力欄に入ります。読んだら消える手紙ではアシスタントは使えません。同意はいつでもアシスタントのページで撤回できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지 안의 '생각 도와줘'는 제3자 AI 서비스 DeepSeek가 제공합니다. 기본값은 꺼짐이며 처음 사용할 때 동의를 묻습니다. 도우미에 입력한 글은 제안을 만들기 위해 DeepSeek로 전송됩니다. 대화 기록은 보내지 않으며, 당신이 직접 고른 제안만 입력창에 들어갑니다. 읽으면 사라지는 편지에서는 도우미를 사용할 수 없습니다. 동의는 도우미 페이지에서 언제든 철회할 수 있어요."
+          }
+        }
+      }
+    },
+    "想说话时\n直接发就好。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you want to talk,\njust send it."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話したいときに\nそのまま送れば大丈夫です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "말하고 싶을 때\n그대로 보내면 돼요."
+          }
+        }
+      }
+    },
+    "想说话时\\n直接发就好。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you want to talk,\\njust send it."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "話したいときに\\nそのまま送れば大丈夫です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "말하고 싶을 때\\n그대로 보내면 돼요."
+          }
+        }
+      }
+    },
+    "在「我的记录」点进自己发布的片刻，可以删除或修改可见范围。在设置里可以注销账号，注销会删除服务器上的账号和社区内容，并清除这台手机里的聊天记录；已经送达对方手机的信息，无法由你远程删除。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In My Records, open a Moment you posted to delete it or change its visibility. You can delete your account in Settings; that removes your account and community content from the server and clears chat history on this phone. Messages already delivered to the other person's phone can't be deleted remotely by you."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「私の記録」で自分のひとときを開くと、削除したり公開範囲を変えたりできます。設定でアカウントを削除でき、サーバー上のアカウントとコミュニティの内容が削除され、このスマートフォンのチャット履歴も消えます。相手のスマートフォンに届いたメッセージは、あなたが遠隔で削除することはできません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "'내 기록'에서 내가 올린 순간을 열면 삭제하거나 공개 범위를 바꿀 수 있어요. 설정에서 계정을 삭제할 수 있으며, 서버의 계정과 커뮤니티 콘텐츠가 삭제되고 이 휴대폰의 대화 기록도 지워집니다. 상대 휴대폰에 이미 전달된 메시지는 당신이 원격으로 삭제할 수 없습니다."
+          }
+        }
+      }
+    },
+    "认识卡、片刻及其回应等社区内容，以及加密的待送达信息，存放在中国境内的服务器上。已经送达的聊天记录保存在双方各自的手机应用中。推送提醒经苹果的推送服务送达，内容只有一句提醒、不带正文。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Community content such as profile cards, Moments and their responses, plus encrypted undelivered messages, is stored on servers in China. Delivered chat history lives in each person's own app. Push reminders arrive via Apple's push service and contain only a short reminder, never message content."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自己紹介カード、ひとときとその返信などのコミュニティの内容と、暗号化された未配達メッセージは、中国国内のサーバーに保存されます。配達済みのチャット履歴は、それぞれのアプリの中に保存されます。プッシュ通知はAppleのプッシュサービス経由で届き、短いお知らせだけで本文は含まれません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "소개 카드, 순간과 그 답글 같은 커뮤니티 콘텐츠와 암호화된 미전달 메시지는 중국 내 서버에 저장됩니다. 전달된 대화 기록은 각자의 앱 안에 저장됩니다. 푸시 알림은 Apple 푸시 서비스를 통해 도착하며, 짧은 알림만 있고 본문은 없습니다."
+          }
+        }
+      }
+    },
+    "片刻等社区内容保留在账号中，直到你删除或注销账号。待送达信息最多加密保存 180 天，送达确认后立即删除服务器副本；解除同频、拉黑或注销账号也会清除相应中转内容。网络访问日志按日轮换并保留 14 天。已经送达对方手机的副本无法由你远程删除。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Community content such as Moments stays in your account until you delete it or delete your account. Undelivered messages are kept encrypted for up to 180 days and deleted from the server as soon as delivery is confirmed; ending a connection, blocking or deleting your account also clears the related relay content. Network access logs rotate daily and are kept for 14 days. Copies already delivered to the other person's phone can't be deleted remotely by you."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ひとときなどのコミュニティの内容は、削除するかアカウントを削除するまでアカウントに残ります。未配達メッセージは最大180日間暗号化して保存され、配達が確認されるとサーバーのコピーはすぐに削除されます。つながりの終了、ブロック、アカウント削除でも中継内容は消去されます。ネットワークアクセスログは毎日ローテーションし、14日間保持します。相手のスマートフォンに届いたコピーは、あなたが遠隔で削除することはできません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "순간 같은 커뮤니티 콘텐츠는 삭제하거나 계정을 삭제할 때까지 계정에 남습니다. 미전달 메시지는 최대 180일 동안 암호화해 보관하고, 전달이 확인되면 서버 사본은 즉시 삭제됩니다. 연결 종료, 차단, 계정 삭제로도 관련 중계 내용이 지워집니다. 네트워크 접속 로그는 매일 교체되며 14일 동안 보관합니다. 상대 휴대폰에 이미 전달된 사본은 당신이 원격으로 삭제할 수 없습니다."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

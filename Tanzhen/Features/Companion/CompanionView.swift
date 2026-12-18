@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct CompanionView: View {
+    /// 点邀请推送横幅时 RootView 递增此令牌，本页切到「邀请」分段。
+    var invitationRouteToken: Int = 0
     private enum Section: CaseIterable, Hashable {
         case contacts
         case invitations
@@ -17,6 +19,7 @@ struct CompanionView: View {
     @StateObject private var vm = CompanionVM()
     @State private var section = Section.contacts
     @State private var showingAdd = false
+    @State private var handledInvitationRouteToken = 0
     @State private var withdrawal: IncomingCompanionRequest?
 
     var body: some View {
@@ -35,7 +38,7 @@ struct CompanionView: View {
                 }
                 .frame(minHeight: 59)
                 .padding(.horizontal, Theme.S.screenH)
-                // 与慢信一致：标题行下留 6，联系人行与慢信轮播图上沿对齐。
+                // 与信息页一致：标题行下留 6，联系人行与信息页横幅上沿对齐。
                 .padding(.bottom, 6)
                 sectionPicker
                     .padding(.horizontal, Theme.S.screenH)
@@ -86,6 +89,21 @@ struct CompanionView: View {
             }
         }
         .task(id: session.me?.id) { await reload() }
+        .onAppear { applyInvitationRoute() }
+        .onChange(of: invitationRouteToken) { _, _ in applyInvitationRoute() }
+        .onChange(of: visibleIncoming.count) { _, count in
+            // 待处理邀请数同步到页签红点/角标：接受/拒绝后才清零，
+            // 只是看过邀请列表不清零。
+            AppBadgeCenter.shared.updateInviteCount(count)
+        }
+    }
+
+    private func applyInvitationRoute() {
+        guard invitationRouteToken != handledInvitationRouteToken else { return }
+        handledInvitationRouteToken = invitationRouteToken
+        if invitationRouteToken > 0 {
+            section = .invitations
+        }
     }
 
     private var sectionPicker: some View {
@@ -148,7 +166,7 @@ struct CompanionView: View {
             WatercolorEmptyState(
                 artwork: "WatercolorRecognition",
                 title: "还没有同频的人",
-                detail: "对方接受邀请后，你们就可以互写慢信。"
+                detail: "对方接受邀请后，你们就可以互发信息。"
             ) {
                 Button("通过探真 ID 或二维码添加") { showingAdd = true }
                     .buttonStyle(OutlineButtonStyle())
@@ -162,14 +180,14 @@ struct CompanionView: View {
                     NavigationLink {
                         ChatView(profile: profile, directComposer: true)
                     } label: {
-                        Image(systemName: "envelope")
+                        Image(systemName: "message")
                             .frame(width: 41, height: 41)
                             .foregroundStyle(Color(hex: 0x9E5F44))
                             .background(Color(hex: 0xF9F0E6), in: Circle())
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(L10n.format("给 %@ 写慢信", profile.displayName))
+                    .accessibilityLabel(L10n.format("给 %@ 发信息", profile.displayName))
                 }
                 .frame(minHeight: 81)
                 .overlay(alignment: .bottom) { PostRule() }
@@ -222,7 +240,7 @@ struct CompanionView: View {
             )
 
             if let message = request.requestMessage, !message.isEmpty {
-                // 邀请附言也是正文：原生选中复制，与广场/慢信一致。
+                // 邀请附言也是正文：原生选中复制，与广场/信息一致。
                 SelectableText(text: message, color: Theme.C.textSoft)
                     .padding(Theme.S.md)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -408,7 +426,6 @@ final class CompanionVM: ObservableObject {
         do {
             if acceptedProfile != nil {
                 try await API.shared.acceptCompanion(userId: userId)
-                PushManager.shared.askGentlyIfNeeded()
             } else {
                 try await API.shared.cancelCompanionInvitation(userId: userId)
             }
