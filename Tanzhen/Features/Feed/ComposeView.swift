@@ -209,6 +209,13 @@ struct ComposeView: View {
                     Color.clear.frame(height: Theme.S.xl)
                 }
                 .padding(Theme.S.xl)
+                // 点编辑区外空白收键盘：背景层手势，编辑器/按钮等
+                // 子控件点击优先，不抢；下滑拖动由下面交互式收键盘。
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { focused = false }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
         }

@@ -565,6 +565,14 @@ struct ChatView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.C.bg)
             .scrollDismissesKeyboard(.interactively)
+            // 点消息区空白收键盘（微信/WhatsApp 式）。用 simultaneous
+            // 不抢子视图点击：气泡长按菜单、图片查看、点头像进认识卡、
+            // 语音播放照常触发，只是顺带收键盘；拖动滚动由上面的
+            // scrollDismissesKeyboard 交互式收键盘。收焦点时拼音组字
+            // 由系统落字进 draft，草稿不丢。
+            .simultaneousGesture(TapGesture().onEnded {
+                if composerFocused { composerFocused = false }
+            })
             .refreshable {
                 guard let ownerID = session.me?.id else { return }
                 await vm.load(ownerID: ownerID)
@@ -1147,6 +1155,9 @@ struct ChatView: View {
             }
             .padding(.horizontal, Theme.S.screenH)
             .padding(.vertical, Theme.S.md)
+            .contentShape(Rectangle())
+            // 点信纸外的收信人一行收键盘；点信纸空白仍是聚焦写字。
+            .onTapGesture { resignLetterKeyboard() }
 
             PostRule().padding(.horizontal, Theme.S.screenH)
 
@@ -1205,6 +1216,14 @@ struct ChatView: View {
                 }
                 .padding(.horizontal, Theme.S.screenH)
                 .padding(.vertical, Theme.S.md)
+            }
+            // 下滑拖动信纸交互式收键盘；点信纸外空白（背景层，
+            // 信纸自身点击优先聚焦）同样收键盘。
+            .scrollDismissesKeyboard(.interactively)
+            .background {
+                Theme.C.bg
+                    .contentShape(Rectangle())
+                    .onTapGesture { resignLetterKeyboard() }
             }
         }
         .background(Theme.C.bg.ignoresSafeArea())

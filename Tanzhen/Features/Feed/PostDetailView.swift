@@ -241,6 +241,12 @@ struct PostDetailView: View {
             .padding(.horizontal, Theme.S.screenH)
             .padding(.bottom, Theme.S.huge)
         }
+        // 回应输入框在底部：点内容区空白收键盘、下滑拖动交互式
+        // 收键盘。simultaneous 不抢图片/头像/按钮点击。
+        .scrollDismissesKeyboard(.interactively)
+        .simultaneousGesture(TapGesture().onEnded {
+            if messageFieldFocused { messageFieldFocused = false }
+        })
     }
 
     /// 互动列表只使用详情接口返回的 responses。没有真实记录时保持空白，
