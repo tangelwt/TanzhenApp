@@ -1431,6 +1431,48 @@ struct ChatMessage: Codable, Identifiable, Equatable {
             || letterSegments.contains { $0.isImage && $0.id == attachmentID }
     }
 
+    /// 聊天输入框图文同发：无文字时保持原图片消息；有文字时用
+    /// letter segments 同气泡承载（图片段在前、文字段在后，顺序
+    /// 即显示顺序）。服务端对旧版按段拆成图片/文字多条，不丢图
+    /// 不丢字；整条一个 clientID，失败重试不重复。
+    static func pendingImageMessage(
+        id: String,
+        senderId: Int,
+        recipientId: Int,
+        imageIDs: [String],
+        caption: String,
+        createdAt: Double
+    ) -> ChatMessage {
+        let text = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        let attachments = imageIDs.map { ChatImageAttachment(id: $0) }
+        guard !text.isEmpty else {
+            return ChatMessage(
+                id: id,
+                senderId: senderId,
+                recipientId: recipientId,
+                content: "[图片]",
+                createdAt: createdAt,
+                kindRaw: ChatMessageKind.image.rawValue,
+                images: attachments,
+                voice: nil,
+                deliveryStateRaw: ChatDeliveryState.sending.rawValue
+            )
+        }
+        return ChatMessage(
+            id: id,
+            senderId: senderId,
+            recipientId: recipientId,
+            content: text,
+            createdAt: createdAt,
+            kindRaw: ChatMessageKind.letter.rawValue,
+            images: attachments,
+            voice: nil,
+            deliveryStateRaw: ChatDeliveryState.sending.rawValue,
+            segments: imageIDs.map { ChatLetterSegment(type: "image", id: $0) }
+                + [ChatLetterSegment(type: "text", text: text)]
+        )
+    }
+
     func updatingDelivery(
         _ deliveryState: ChatDeliveryState?,
         uploadIDs: [String]? = nil

@@ -57,6 +57,34 @@ final class ChatMediaTests: XCTestCase {
         XCTAssertEqual(message.previewText, L10n.format("[图片] %lld 张", Int64(2)))
     }
 
+    func testPendingImagesWithCaptionKeepOrderInOneMessage() {
+        let message = ChatMessage.pendingImageMessage(
+            id: "client-1", senderId: 10, recipientId: 20,
+            imageIDs: ["img-1", "img-2"], caption: "  看这张  ",
+            createdAt: 1700000001000
+        )
+
+        XCTAssertEqual(message.kind, .letter)
+        XCTAssertEqual(message.chatImages.map(\.id), ["img-1", "img-2"])
+        XCTAssertEqual(message.letterSegments.map(\.type), ["image", "image", "text"])
+        XCTAssertEqual(message.letterSegments.compactMap(\.id), ["img-1", "img-2"])
+        XCTAssertEqual(message.letterText, "看这张")
+        XCTAssertEqual(message.previewText, "看这张")
+        XCTAssertEqual(message.deliveryState, .sending)
+    }
+
+    func testPendingImagesWithoutCaptionStayImageMessage() {
+        let message = ChatMessage.pendingImageMessage(
+            id: "client-2", senderId: 10, recipientId: 20,
+            imageIDs: ["img-1"], caption: "   ",
+            createdAt: 1700000001000
+        )
+
+        XCTAssertEqual(message.kind, .image)
+        XCTAssertTrue(message.letterSegments.isEmpty)
+        XCTAssertEqual(message.content, "[图片]")
+    }
+
     func testVoiceMessageDecodesDurationAndPreview() throws {
         let message = try decode(
             """

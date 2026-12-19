@@ -1976,7 +1976,7 @@ struct ChatView: View {
             HStack(alignment: .bottom, spacing: Theme.S.sm) {
                 mediaMenu
 
-                TextField(L10n.string(pendingImages.isEmpty ? "留一句话…" : "先发送图片…"), text: $draft, axis: .vertical)
+                TextField(L10n.string("留一句话…"), text: $draft, axis: .vertical)
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.C.text)
                     .lineLimit(1...5)
@@ -1989,7 +1989,7 @@ struct ChatView: View {
                         RoundedRectangle(cornerRadius: 24, style: .continuous)
                             .stroke(Theme.C.border, lineWidth: 1)
                     )
-                    .disabled(!pendingImages.isEmpty || pendingVoice != nil)
+                    .disabled(pendingVoice != nil)
 
                 Button {
                     composerFocused = false
@@ -1998,7 +1998,7 @@ struct ChatView: View {
                     composerIcon("sparkles")
                 }
                 .buttonStyle(.plain)
-                .disabled(composerSending || !pendingImages.isEmpty || pendingVoice != nil)
+                .disabled(composerSending || pendingVoice != nil)
                 .accessibilityLabel("帮我想想（AI 助手）")
 
                 Button {
@@ -2029,7 +2029,11 @@ struct ChatView: View {
                 .background(canSend ? Theme.C.accentBtn : Color(hex: 0xD58A68))
                 .clipShape(Circle())
                 .disabled(!canSend || composerSending)
-                .accessibilityLabel(L10n.string(pendingImages.isEmpty ? "发送信息" : "发送图片"))
+                .accessibilityLabel(L10n.string(
+                    !pendingImages.isEmpty
+                        && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "发送图片" : "发送信息"
+                ))
             }
         }
         .padding(.horizontal, Theme.S.screenH)
@@ -2194,7 +2198,8 @@ struct ChatView: View {
         let content = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         return !preparingImages
             && pendingVoice == nil
-            && ((!pendingImages.isEmpty) || (!content.isEmpty && content.count <= ChatVM.maximumLength))
+            && content.count <= ChatVM.maximumLength
+            && (!pendingImages.isEmpty || !content.isEmpty)
     }
 
     private var remainingImageSlots: Int {
@@ -2543,12 +2548,25 @@ struct ChatView: View {
 
     private func sendPendingImages() async {
         guard !pendingImages.isEmpty else { return }
+        // 图文一次发出：发送开始时定格图片与文字，入队成功才清托盘；
+        // 入队期间用户改了输入框，新文字保留不被误清。失败时图片与
+        // 文字都留在输入区，可原样重试（同一 clientID 不重复入队）。
+        let sendingImages = pendingImages
+        let sendingDraft = draft
         let sendingOwnerID = session.me?.id
-        if await vm.sendImages(pendingImages, clientID: imageDraftIdentity.string),
-           session.me?.id == sendingOwnerID {
-            pendingImages = []
-            selectedPhotoItems = []
-            imageDraftIdentity.reset()
+        if await vm.sendImages(
+            sendingImages,
+            caption: sendingDraft,
+            clientID: imageDraftIdentity.string
+        ), session.me?.id == sendingOwnerID {
+            if pendingImages.map(\.id) == sendingImages.map(\.id) {
+                pendingImages = []
+                selectedPhotoItems = []
+                imageDraftIdentity.reset()
+            }
+            if draft == sendingDraft {
+                draft = ""
+            }
             scrollToBottomToken += 1
         }
     }
@@ -3679,21 +3697,27 @@ final class ChatVM: ObservableObject {
         return await queue(queued)
     }
 
-    func sendImages(_ images: [PendingChatImage], clientID: String) async -> Bool {
+    func sendImages(
+        _ images: [PendingChatImage],
+        caption: String = "",
+        clientID: String
+    ) async -> Bool {
         guard let ownerID,
               (1...ChatImagePreparer.maximumCount).contains(images.count)
         else { return false }
+        let text = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count <= Self.maximumLength else {
+            sendError = L10n.format("一条信息最多 %lld 字", Int64(Self.maximumLength))
+            return false
+        }
         let attachments = images.map { ChatImageAttachment(id: $0.id.uuidString.lowercased()) }
-        let queued = ChatMessage(
+        let queued = ChatMessage.pendingImageMessage(
             id: clientID.lowercased(),
             senderId: ownerID,
             recipientId: profile.id,
-            content: "[图片]",
-            createdAt: Date().timeIntervalSince1970 * 1_000,
-            kindRaw: ChatMessageKind.image.rawValue,
-            images: attachments,
-            voice: nil,
-            deliveryStateRaw: ChatDeliveryState.sending.rawValue
+            imageIDs: attachments.map(\.id),
+            caption: text,
+            createdAt: Date().timeIntervalSince1970 * 1_000
         )
         return await queue(
             queued,
