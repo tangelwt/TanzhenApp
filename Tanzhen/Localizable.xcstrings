@@ -5091,6 +5091,28 @@
         }
       }
     },
+    "回应操作": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reply actions"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "応答の操作"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "응답 작업"
+          }
+        }
+      }
+    },
     "图片中的二维码不是探真的二维码": {
       "extractionState": "manual",
       "localizations": {

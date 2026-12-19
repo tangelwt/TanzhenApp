@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct PostDetailView: View {
     let postId: Int
@@ -476,7 +477,7 @@ struct PostDetailView: View {
             responseAvatar(r)
 
             VStack(alignment: .leading, spacing: Theme.S.xs) {
-                HStack(alignment: .firstTextBaseline, spacing: Theme.S.sm) {
+                HStack(alignment: .center, spacing: Theme.S.sm) {
                     responseAuthorName(r)
                     Spacer(minLength: Theme.S.sm)
                     Text(RelativeTime.of(r.date))
@@ -484,21 +485,27 @@ struct PostDetailView: View {
                         .foregroundStyle(Theme.C.textMuted)
                         .lineLimit(1)
                         .fixedSize()
-                }
-                // 举报菜单挂在名字/时间行，正文长按优先选中复制，两者不打架。
-                .contextMenu {
-                    if r.userId == session.me?.id {
-                        Button("删除回应", systemImage: "trash", role: .destructive) {
-                            responsePendingDelete = r
-                        }
-                    } else {
-                        Button("举报这条回应", systemImage: "flag", role: .destructive) {
-                            responsePendingReport = r
-                        }
+                    // X 式入口：时间旁「…」点开删除/举报/复制，整行长按同一菜单。
+                    Menu {
+                        responseMenuItems(r)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.C.textMuted)
+                            .frame(width: 44, height: 36)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.string("回应操作"))
                 }
 
-                SelectableText(text: responseMessage(r), lineSpacing: 3)
+                // 正文不再长按选字，复制走菜单，避免与整行长按菜单打架。
+                Text(responseMessage(r))
+                    .font(Theme.F.body)
+                    .foregroundStyle(Theme.C.text)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 HStack(spacing: Theme.S.md) {
                     Button {
@@ -533,6 +540,28 @@ struct PostDetailView: View {
             }
         }
         .padding(.top, 17)
+        .contentShape(Rectangle())
+        // 整行长按同一菜单：头像/名字/正文/空白都可，回应/理解按钮点按不被抢。
+        .contextMenu {
+            responseMenuItems(r)
+        }
+    }
+
+    @ViewBuilder
+    private func responseMenuItems(_ r: Response) -> some View {
+        Button("复制", systemImage: "doc.on.doc") {
+            UIPasteboard.general.string = r.message ?? ""
+            flash("已复制")
+        }
+        if r.userId == session.me?.id {
+            Button("删除回应", systemImage: "trash", role: .destructive) {
+                responsePendingDelete = r
+            }
+        } else {
+            Button("举报这条回应", systemImage: "flag", role: .destructive) {
+                responsePendingReport = r
+            }
+        }
     }
 
     @ViewBuilder
