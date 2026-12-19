@@ -78,8 +78,8 @@ jobs:
           BUILD_NUMBER: ${{ inputs.build_number }}
           TANZHEN_API_ENVIRONMENT: ${{ inputs.api_environment }}
         run: |
-          if [[ "$BUILD_NUMBER" != 114 || "$TANZHEN_API_ENVIRONMENT" != production ]]; then
-            echo '::error::The App Store release requires production build 114.'
+          if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ || "$BUILD_NUMBER" -lt 114 || "$TANZHEN_API_ENVIRONMENT" != production ]]; then
+            echo '::error::The App Store release requires a production build numbered 114 or higher.'
             exit 1
           fi
       - name: Verify the app and the selected internal testing group
