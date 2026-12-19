@@ -67,8 +67,6 @@ struct ChatView: View {
     @State private var focusedLetterBlockID: UUID?
     @State private var showConnectionGuide = false
     @State private var showPeerProfile = false
-    @State private var showBoundaryMessagePicker = false
-    @State private var showBoundaryMessageComposer = false
     /// 滚动到底令牌：发完、从信纸返回、键盘弹起时递增，
     /// 列表据此滚到最新消息。进来/新消息到由 onAppear 与
     /// 最新消息 id 变化驱动，四种情况都落在最下面。
@@ -145,8 +143,6 @@ struct ChatView: View {
             || showAssistant
             || showConnectionGuide
             || showPeerProfile
-            || showBoundaryMessagePicker
-            || showBoundaryMessageComposer
             || showEndConfirm
             || showBlockConfirm
             || messagePendingDeletion != nil
@@ -274,50 +270,14 @@ struct ChatView: View {
         .toolbar {
           if !composerVisible {
             ToolbarItem(placement: .principal) {
-                // 标题栏头像点进认识卡；名字/箭头仍是轻轻说明入口，
-                // 两个点击区域互不重叠。
-                VStack(alignment: .center, spacing: 1) {
-                    HStack(alignment: .center, spacing: Theme.S.sm) {
-                        peerAvatarLink(size: 30)
-                        Button {
-                            showBoundaryMessagePicker = true
-                        } label: {
-                            HStack(alignment: .center, spacing: Theme.S.xs) {
-                                Text(profile.displayName)
-                                    .font(Theme.F.name)
-                                    .foregroundStyle(Theme.C.text)
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Theme.C.textMuted)
-                            }
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("选择轻轻说明")
-                    }
-                    if let visibleGentleStatus {
-                        Text(visibleGentleStatus)
-                            .font(Theme.F.tiny)
-                            .foregroundStyle(Theme.C.textMuted)
-                            .lineLimit(1)
-                            .multilineTextAlignment(.center)
-                    }
+                // 标题栏头像点进认识卡；名字纯展示，不可点。
+                HStack(alignment: .center, spacing: Theme.S.sm) {
+                    peerAvatarLink(size: 30)
+                    Text(profile.displayName)
+                        .font(Theme.F.name)
+                        .foregroundStyle(Theme.C.text)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .popover(
-                    isPresented: $showBoundaryMessagePicker,
-                    attachmentAnchor: .rect(.bounds),
-                    arrowEdge: .top
-                ) {
-                    GentleStatusMenuPopover(
-                        selected: session.me?.gentleStatus,
-                        onSelect: selectGentleStatus,
-                        onClear: clearGentleStatus,
-                        onCustom: { showBoundaryMessageComposer = true }
-                    )
-                    .presentationCompactAdaptation(.popover)
-                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -394,9 +354,6 @@ struct ChatView: View {
                     composerFocused = true
                 }
             }
-        }
-        .sheet(isPresented: $showBoundaryMessageComposer) {
-            ChatBoundaryMessageSheet(onSend: selectGentleStatus)
         }
         .sheet(item: $forwardingMessage) { message in
             ForwardMessageSheet(sourceUserID: profile.id, message: message)
@@ -494,7 +451,7 @@ struct ChatView: View {
             // 发完/信纸返回/键盘弹起（scrollToBottomToken）都走这里。
             // 先立即滚一次，图片等高度落定后再补滚一次，确保真落在最下面。
             let scrollToBottom: (Bool) -> Void = { animated in
-                guard let id = GentleStatusMessage.latestVisibleMessageID(in: vm.messages)
+                guard let id = vm.messages.last?.id
                 else { return }
                 Task { @MainActor in
                     await Task.yield()
@@ -507,7 +464,7 @@ struct ChatView: View {
                     }
                     try? await Task.sleep(for: .milliseconds(350))
                     // 期间若有更新的消息，滚到更新的那条。
-                    if let latest = GentleStatusMessage.latestVisibleMessageID(in: vm.messages) {
+                    if let latest = vm.messages.last?.id {
                         proxy.scrollTo(latest, anchor: .bottom)
                     }
                 }
@@ -542,13 +499,12 @@ struct ChatView: View {
                     .listRowSeparator(.hidden)
                 }
 
-                let visibleMessages = vm.messages.filter { !GentleStatusMessage.isStatusMessage($0.content) }
-                if visibleMessages.isEmpty {
+                if vm.messages.isEmpty {
                     emptyState
                         .listRowBackground(Theme.C.bg)
                         .listRowSeparator(.hidden)
                 } else {
-                    ForEach(visibleMessages) { message in
+                    ForEach(vm.messages) { message in
                         messageRow(message)
                             .padding(.vertical, Theme.S.sm)
                             .listRowInsets(EdgeInsets(
@@ -586,7 +542,7 @@ struct ChatView: View {
                     AppBadgeCenter.shared.markRead(peerID: profile.id, messages: vm.messages)
                 }
             }
-            .onChange(of: GentleStatusMessage.latestVisibleMessageID(in: vm.messages)) { _, id in
+            .onChange(of: vm.messages.last?.id) { _, id in
                 // 新消息到（含自己刚发的）：滚到底。
                 guard id != nil else { return }
                 scrollToBottom(true)
@@ -1604,9 +1560,7 @@ struct ChatView: View {
     @ViewBuilder
     private func messageRow(_ message: ChatMessage) -> some View {
         let isMine = message.senderId == session.me?.id
-        if GentleStatusMessage.isStatusMessage(message.content) {
-            EmptyView()
-        } else if message.isBurnPlaceholder {
+        if message.isBurnPlaceholder {
             burnPlaceholderRow(message, isMine: isMine)
         } else if message.isBurnAfterRead && !isMine {
             // 收到的阅后即焚信在聊天流里只露密封卡，正文不进列表；
@@ -2491,27 +2445,6 @@ struct ChatView: View {
         }
     }
 
-    private var visibleGentleStatus: String? {
-        vm.peerGentleStatus.map(GentleStatusMessage.displayText)
-    }
-
-    private func selectGentleStatus(_ message: String) {
-        Task { await updateGentleStatus(message) }
-    }
-
-    private func clearGentleStatus() {
-        Task { await updateGentleStatus(nil) }
-    }
-
-    private func updateGentleStatus(_ message: String?) async {
-        do {
-            session.me = try await API.shared.updateGentleStatus(message)
-            composerFocused = false
-        } catch {
-            actionError = error.localizedDescription
-        }
-    }
-
     private func sendPendingImages() async {
         guard !pendingImages.isEmpty else { return }
         // 图文一次发出：发送开始时定格图片与文字，入队成功才清托盘；
@@ -2654,109 +2587,6 @@ struct ChatView: View {
     }
 }
 
-enum GentleStatusMessage {
-    static let marker = "【轻轻说明】"
-    static let templates = [
-        "我回消息比较慢，不代表不想聊",
-        "我更喜欢文字沟通",
-        "我难过时，希望先被倾听，不急着得到建议",
-        "今天社交能量偏低，可能明天再回",
-    ]
-
-    static func isStatusMessage(_ content: String) -> Bool {
-        content.hasPrefix(marker)
-            || templates.contains(content.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-
-    static func displayText(_ content: String) -> String {
-        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        return templates.contains(trimmed) ? L10n.string(trimmed) : content
-    }
-
-    static func storageText(_ content: String) -> String {
-        templates.first(where: { L10n.string($0) == content }) ?? content
-    }
-
-    static func latestVisibleMessageID(in messages: [ChatMessage]) -> String? {
-        messages.last(where: { !isStatusMessage($0.content) })?.id
-    }
-}
-
-private struct GentleStatusMenuPopover: View {
-    let selected: String?
-    let onSelect: (String) -> Void
-    let onClear: () -> Void
-    let onCustom: () -> Void
-
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text("我的轻轻说明")
-                .font(Theme.F.tiny)
-                .foregroundStyle(Theme.C.textMuted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Theme.S.md)
-                .padding(.top, Theme.S.md)
-
-            Text("设置后，所有已同频的人都会看到同一句")
-                .font(Theme.F.tiny)
-                .foregroundStyle(Theme.C.textMuted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Theme.S.md)
-                .padding(.top, 2)
-                .padding(.bottom, Theme.S.sm)
-
-            Button {
-                onClear()
-                dismiss()
-            } label: {
-                statusOption("无", isSelected: selected == nil)
-            }
-            .buttonStyle(.plain)
-
-            ForEach(GentleStatusMessage.templates, id: \.self) { template in
-                Button {
-                    onSelect(template)
-                    dismiss()
-                } label: {
-                    statusOption(template, isSelected: selected == template)
-                }
-                .buttonStyle(.plain)
-            }
-
-            Divider()
-
-            Button("自定义…", systemImage: "square.and.pencil") {
-                onCustom()
-                dismiss()
-            }
-            .buttonStyle(.plain)
-            .font(Theme.F.body)
-            .foregroundStyle(Theme.C.text)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.S.md)
-            .padding(.vertical, Theme.S.md)
-        }
-        .frame(width: 320)
-    }
-
-    private func statusOption(_ text: String, isSelected: Bool) -> some View {
-        HStack(alignment: .top, spacing: Theme.S.sm) {
-            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(isSelected ? Theme.C.accent : Theme.C.textMuted)
-            Text(L10n.string(text))
-                .font(Theme.F.body)
-                .foregroundStyle(Theme.C.text)
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.S.md)
-        .padding(.vertical, Theme.S.md)
-    }
-}
-
 private struct ChatConnectionGuideSheet: View {
     let me: Me?
     let peer: PublicProfile
@@ -2849,93 +2679,6 @@ private struct ChatConnectionGuideSheet: View {
             Text(L10n.string(value))
                 .font(Theme.F.caption)
                 .foregroundStyle(Theme.C.textSoft)
-        }
-    }
-}
-
-private struct ChatBoundaryMessageSheet: View {
-    let onSend: (String) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var message = L10n.string("我回消息比较慢，不代表不想聊")
-
-    private var trimmedMessage: String {
-        message.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                Theme.C.bg.ignoresSafeArea()
-
-                VStack(alignment: .leading, spacing: Theme.S.lg) {
-                    Text("把现在的状态轻轻说出来。所有已同频的人都会看到同一句，它不会作为消息发送。")
-                        .font(Theme.F.caption)
-                        .foregroundStyle(Theme.C.textMuted)
-                        .lineSpacing(4)
-
-                    VStack(alignment: .leading, spacing: Theme.S.sm) {
-                        Text("选择一句，或改成自己的话")
-                            .font(Theme.F.name)
-                            .foregroundStyle(Theme.C.text)
-                        ForEach(GentleStatusMessage.templates, id: \.self) { template in
-                            Button {
-                                message = GentleStatusMessage.displayText(template)
-                            } label: {
-                                HStack(alignment: .top, spacing: Theme.S.sm) {
-                                    Image(systemName: message == GentleStatusMessage.displayText(template) ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(message == GentleStatusMessage.displayText(template) ? Theme.C.accent : Theme.C.textMuted)
-                                    Text(GentleStatusMessage.displayText(template))
-                                        .font(Theme.F.caption)
-                                        .foregroundStyle(Theme.C.textSoft)
-                                        .multilineTextAlignment(.leading)
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(Theme.S.md)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(message == GentleStatusMessage.displayText(template) ? Theme.C.accentSoft : Theme.C.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                    TextEditor(text: $message)
-                        .font(Theme.F.body)
-                        .foregroundStyle(Theme.C.text)
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 110)
-                        .padding(Theme.S.sm)
-                        .background(Theme.C.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Theme.R.button, style: .continuous)
-                                .stroke(Theme.C.border, lineWidth: 1)
-                        }
-                        .onChange(of: message) { _, value in
-                            if value.count > 120 { message = String(value.prefix(120)) }
-                        }
-
-                    Spacer()
-                }
-                .padding(Theme.S.xl)
-            }
-            .navigationTitle("轻轻说明")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                        .foregroundStyle(Theme.C.textMuted)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
-                        onSend(GentleStatusMessage.storageText(trimmedMessage))
-                        dismiss()
-                    }
-                    .orangeToolbarButton()
-                    .disabled(trimmedMessage.isEmpty)
-                }
-            }
         }
     }
 }
@@ -3512,7 +3255,6 @@ final class ChatVM: ObservableObject {
 
     let profile: PublicProfile
     @Published private(set) var messages: [ChatMessage] = []
-    @Published private(set) var peerGentleStatus: String?
     @Published private(set) var isLoading = false
     @Published private(set) var isSending = false
     @Published private(set) var error: String?
@@ -3561,11 +3303,6 @@ final class ChatVM: ObservableObject {
             localError = error.localizedDescription
         }
         guard isCurrentLoad(generation, ownerID: ownerID, expectedToken: expectedToken) else { return }
-
-        if let state = try? await API.shared.gentleStatus(for: profile.id),
-           isCurrentLoad(generation, ownerID: ownerID, expectedToken: expectedToken) {
-            peerGentleStatus = state.gentleStatus
-        }
 
         do {
             try await ChatInbox.shared.sync(
@@ -3617,11 +3354,6 @@ final class ChatVM: ObservableObject {
         let generation = loadGeneration
         isRefreshing = true
         defer { isRefreshing = false }
-
-        if let state = try? await API.shared.gentleStatus(for: profile.id),
-           isCurrentLoad(generation, ownerID: ownerID, expectedToken: expectedToken) {
-            peerGentleStatus = state.gentleStatus
-        }
 
         try? await ChatInbox.shared.sync(
             ownerID: ownerID,

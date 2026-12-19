@@ -249,29 +249,6 @@
         }
       }
     },
-    "【轻轻说明】": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "[Gentle Note]"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "【そっとお知らせ】"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "【조용히 알려드려요】"
-          }
-        }
-      }
-    },
     "# %@": {
       "localizations": {
         "en": {
@@ -2205,29 +2182,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "오늘은 여기까지 읽으면 됩니다. 이곳에는 인기 순위도 없고, 계속 아래로 넘길 필요도 없습니다."
-          }
-        }
-      }
-    },
-    "今天社交能量偏低，可能明天再回": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "My social energy is low today. I may reply tomorrow"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "今日は社交のエネルギーが低めなので、明日返信するかもしれません"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "오늘은 사회적 에너지가 낮아서, 내일 답할지도 모릅니다"
           }
         }
       }
@@ -7259,29 +7213,6 @@
         }
       }
     },
-    "我回消息比较慢，不代表不想聊": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I reply slowly, but that does not mean I do not want to talk"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "返信はゆっくりですが、話したくないわけではありません"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "답장이 느린 편이지만, 이야기하기 싫은 건 아니에요"
-          }
-        }
-      }
-    },
     "我已满 18 岁": {
       "localizations": {
         "en": {
@@ -7368,29 +7299,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "나는 어떤 사람인가요"
-          }
-        }
-      }
-    },
-    "我更喜欢文字沟通": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I prefer communicating by text"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "文字でのやり取りが好きです"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "글로 소통하는 것을 더 좋아해요"
           }
         }
       }
@@ -7642,28 +7550,6 @@
         }
       }
     },
-    "我的轻轻说明": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "My Gentle Note"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "わたしのやさしい説明"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "나의 작은 설명"
-          }
-        }
-      }
-    },
     "我要注销": {
       "localizations": {
         "en": {
@@ -7704,29 +7590,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "이 방식에 공감해요. 계속하기"
-          }
-        }
-      }
-    },
-    "我难过时，希望先被倾听，不急着得到建议": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When I am upset, I want to be heard before receiving advice"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "落ち込んでいるときは、まず聞いてほしい。アドバイスは急がなくて大丈夫"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "힘들 때는 먼저 들어주면 좋겠어요. 조언은 서두르지 않아도 돼요"
           }
         }
       }
@@ -7838,28 +7701,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "찾아보기"
-          }
-        }
-      }
-    },
-    "把现在的状态轻轻说出来。所有已同频的人都会看到同一句，它不会作为消息发送。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gently share how you are doing now. All your connections will see the same note; it is not sent as a message."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "今の状態をそっと伝えてみてください。同じ波長の人全員に同じ一文が見えます。メッセージとして送られることはありません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "지금 상태를 살며시 적어 보세요. 같은 결의 모든 사람이 같은 문장을 보게 되며, 메시지로 전송되지는 않아요."
           }
         }
       }
@@ -8761,29 +8602,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "새 메시지를 아직 동기화하지 못했어요: %@"
-          }
-        }
-      }
-    },
-    "无": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "None"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "なし"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "없음"
           }
         }
       }
@@ -11616,28 +11434,6 @@
         }
       }
     },
-    "自定义…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Custom…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "カスタム…"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "직접 입력…"
-          }
-        }
-      }
-    },
     "自定义我的 ID": {
       "localizations": {
         "en": {
@@ -12157,28 +11953,6 @@
         }
       }
     },
-    "设置后，所有已同频的人都会看到同一句": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All your connections will see the same note"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定すると、同じ波長の人全員に同じ一文が見えます"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "설정하면 같은 결인 모든 사람이 같은 문장을 보게 돼요"
-          }
-        }
-      }
-    },
     "语音 %@": {
       "localizations": {
         "en": {
@@ -12650,28 +12424,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "살며시"
-          }
-        }
-      }
-    },
-    "轻轻说明": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gentle Note"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "やさしいひとこと"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "다정한 한마디"
           }
         }
       }
@@ -13774,50 +13526,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "다른 사람이 당신을 더 잘 이해할 수 있는 말을 몇 개 골라 주세요. 자신에게 꼬리표를 붙이는 게 아니에요."
-          }
-        }
-      }
-    },
-    "选择一句，或改成自己的话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose one or write your own"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一つ選ぶか、自分の言葉に変えてください"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "하나를 고르거나 자신의 말로 바꿔 주세요"
-          }
-        }
-      }
-    },
-    "选择轻轻说明": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a Gentle Note"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "やさしいひとことを選ぶ"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "다정한 한마디 고르기"
           }
         }
       }
@@ -16012,52 +15720,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "함께 지내는 속도를 골라 주세요"
-          }
-        }
-      }
-    },
-    "轻轻说明格式不对": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Invalid Gentle Note format"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "そっと伝えるひとことの形式が正しくありません"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "가볍게 전하는 설명의 형식이 올바르지 않아요"
-          }
-        }
-      }
-    },
-    "轻轻说明请控制在 120 个字以内": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep your Gentle Note within 120 characters"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "そっと伝えるひとことは120文字以内にしてください"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "가볍게 전하는 설명은 120자 이내로 적어 주세요"
           }
         }
       }

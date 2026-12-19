@@ -368,15 +368,6 @@ actor API {
         return try await request("/api/me", method: "PATCH", body: body, as: Me.self)
     }
 
-    func updateGentleStatus(_ gentleStatus: String?) async throws -> Me {
-        try await request(
-            "/api/me/gentle-status",
-            method: "PATCH",
-            body: ["gentleStatus": gentleStatus ?? NSNull()],
-            as: Me.self
-        )
-    }
-
     func updateAvatar(_ data: Data) async throws -> Me {
         let updated = try await request(
             "/api/me/avatar",
@@ -871,14 +862,6 @@ actor API {
 
     func companions() async throws -> CompanionList {
         try await request("/api/companions", as: CompanionList.self)
-    }
-
-    func gentleStatus(for userId: Int) async throws -> GentleStatusState {
-        guard userId > 0 else { throw APIError.server("这个人不在了") }
-        return try await request(
-            "/api/companions/\(userId)/gentle-status",
-            as: GentleStatusState.self
-        )
     }
 
     func companionFeed() async throws -> [Post] {
