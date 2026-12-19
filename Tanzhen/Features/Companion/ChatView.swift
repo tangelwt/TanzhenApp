@@ -68,6 +68,7 @@ struct ChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var focusedLetterBlockID: UUID?
     @State private var showConnectionGuide = false
+    @State private var showPeerProfile = false
     @State private var showBoundaryMessagePicker = false
     @State private var showBoundaryMessageComposer = false
     /// 滚动到底令牌：发完、从信纸返回、键盘弹起时递增，
@@ -145,6 +146,7 @@ struct ChatView: View {
             || showVoiceRecorder
             || showAssistant
             || showConnectionGuide
+            || showPeerProfile
             || showBoundaryMessagePicker
             || showBoundaryMessageComposer
             || showEndConfirm
@@ -268,35 +270,43 @@ struct ChatView: View {
         }
         .navigationTitle(composerVisible ? "写一封信" : "")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $showPeerProfile) {
+            PublicProfileView(publicId: profile.publicId)
+        }
         .toolbar {
           if !composerVisible {
             ToolbarItem(placement: .principal) {
-                Button {
-                    showBoundaryMessagePicker = true
-                } label: {
-                    VStack(alignment: .center, spacing: 1) {
-                        HStack(alignment: .center, spacing: Theme.S.sm) {
-                            ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 30)
-                            Text(profile.displayName)
-                                .font(Theme.F.name)
-                                .foregroundStyle(Theme.C.text)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Theme.C.textMuted)
+                // 标题栏头像点进认识卡；名字/箭头仍是轻轻说明入口，
+                // 两个点击区域互不重叠。
+                VStack(alignment: .center, spacing: 1) {
+                    HStack(alignment: .center, spacing: Theme.S.sm) {
+                        peerAvatarLink(size: 30)
+                        Button {
+                            showBoundaryMessagePicker = true
+                        } label: {
+                            HStack(alignment: .center, spacing: Theme.S.xs) {
+                                Text(profile.displayName)
+                                    .font(Theme.F.name)
+                                    .foregroundStyle(Theme.C.text)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.C.textMuted)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                        if let visibleGentleStatus {
-                            Text(visibleGentleStatus)
-                                .font(Theme.F.tiny)
-                                .foregroundStyle(Theme.C.textMuted)
-                                .lineLimit(1)
-                                .multilineTextAlignment(.center)
-                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("选择轻轻说明")
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
+                    if let visibleGentleStatus {
+                        Text(visibleGentleStatus)
+                            .font(Theme.F.tiny)
+                            .foregroundStyle(Theme.C.textMuted)
+                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("选择轻轻说明")
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .popover(
                     isPresented: $showBoundaryMessagePicker,
                     attachmentAnchor: .rect(.bounds),
@@ -787,11 +797,19 @@ struct ChatView: View {
     /// 焚毁后历史里留的一行灰烬占位：只有这句话和日期，没有正文，
     /// 免得信凭空消失让人不安。发送方占位说明正文不在本机留存。
     private func burnPlaceholderRow(_ message: ChatMessage, isMine: Bool) -> some View {
-        HStack(spacing: Theme.S.sm) {
+        HStack(alignment: .top, spacing: Theme.S.sm) {
+            if !isMine {
+                peerAvatarLink(size: 36)
+            }
             Image(systemName: "smoke")
                 .font(.system(size: 14, weight: .light))
                 .foregroundStyle(Theme.C.textDecorative)
             VStack(alignment: .leading, spacing: 1) {
+                if !isMine {
+                    Text(profile.displayName)
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                }
                 Text(message.burnPlaceholder == .sent
                      ? L10n.format("一封阅后即焚的信已经寄给 %@", profile.displayName)
                      : "一封信已经化作灰烬")
@@ -808,7 +826,7 @@ struct ChatView: View {
                 .font(Theme.F.tiny)
                 .foregroundStyle(Theme.C.textMuted)
         }
-        .padding(.horizontal, Theme.S.md)
+        .padding(.horizontal, isMine ? Theme.S.md : 0)
         .padding(.vertical, Theme.S.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
@@ -816,7 +834,8 @@ struct ChatView: View {
                 messagePendingDeletion = message
             }
         }
-        .accessibilityElement(children: .combine)
+        // 不 combine：头像是独立认识卡入口，不能被合并吞掉。
+        .accessibilityElement(children: .contain)
     }
 
     private func burnWithoutReading(_ message: ChatMessage) async {
@@ -1606,6 +1625,23 @@ struct ChatView: View {
 
     // MARK: - 气泡聊天呈现（默认形态）
 
+    /// 对方头像统一入口：点进认识卡。44×44 点击区，头像贴左上，
+    /// 与消息行顶对齐时头像顶部和名字/气泡顶部齐平（微信式）。
+    /// 独立 Button + navigationDestination（List 行里 NavigationLink
+    /// 会带披露箭头），不触发气泡长按菜单，也不打开图片查看器。
+    private func peerAvatarLink(size: CGFloat) -> some View {
+        Button {
+            showPeerProfile = true
+        } label: {
+            ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: size)
+                .frame(width: 44, height: 44, alignment: .topLeading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.format("查看 %@ 的认识卡", profile.displayName))
+        .accessibilityHint(L10n.string("查看认识卡"))
+    }
+
     @ViewBuilder
     private func messageRow(_ message: ChatMessage) -> some View {
         let isMine = message.senderId == session.me?.id
@@ -1617,25 +1653,31 @@ struct ChatView: View {
             // 收到的阅后即焚信在聊天流里只露密封卡，正文不进列表；
             // 轻点打开阅读页，读完合上才焚毁。长按只有「不打开，
             // 直接焚毁」——不可复制/转发/分享/举报（见 sealedBurnLetterCard）。
-            HStack(alignment: .bottom, spacing: Theme.S.sm) {
-                sealedBurnLetterCard(message)
-                    .padding(.horizontal, Theme.S.md)
-                    .background(Theme.C.chatIncoming)
-                    .clipShape(bubbleShape(isMine: false))
-                    .overlay {
-                        bubbleShape(isMine: false)
-                            .stroke(Theme.C.borderSoft, lineWidth: 1)
-                    }
+            HStack(alignment: .top, spacing: Theme.S.sm) {
+                peerAvatarLink(size: 36)
+                VStack(alignment: .leading, spacing: Theme.S.xs) {
+                    Text(profile.displayName)
+                        .font(Theme.F.tiny)
+                        .foregroundStyle(Theme.C.textMuted)
+                    sealedBurnLetterCard(message)
+                        .padding(.horizontal, Theme.S.md)
+                        .background(Theme.C.chatIncoming)
+                        .clipShape(bubbleShape(isMine: false))
+                        .overlay {
+                            bubbleShape(isMine: false)
+                                .stroke(Theme.C.borderSoft, lineWidth: 1)
+                        }
+                }
                 Spacer(minLength: Theme.S.xxl)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            HStack(alignment: .bottom, spacing: Theme.S.sm) {
+            // 顶对齐：头像顶部与名字/气泡顶部齐平，不随气泡高度沉底。
+            HStack(alignment: .top, spacing: Theme.S.sm) {
             if isMine {
                 Spacer(minLength: Theme.S.xxl)
             } else {
-                ProfileAvatar(userID: profile.id, avatarID: profile.avatarId, size: 28)
-                    .padding(.bottom, 18)
+                peerAvatarLink(size: 36)
             }
 
             VStack(alignment: isMine ? .trailing : .leading, spacing: Theme.S.xs) {
