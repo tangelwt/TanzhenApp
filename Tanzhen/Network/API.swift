@@ -227,6 +227,23 @@ actor API {
         authorized: Bool = true,
         timeout: TimeInterval = 10
     ) async throws -> Data {
+        try await rawWithWatermark(
+            path, method: method, body: body,
+            authorized: authorized, timeout: timeout
+        ).data
+    }
+
+    /// 同 raw，另带服务端水位（响应体时间字段优先，HTTP Date
+    /// 头兜底）：结束同频/拉黑清会话墓碑只认服务端时钟，
+    /// 本机时钟快慢都不许影响新旧消息判定。
+    private func rawWithWatermark(
+        _ path: String,
+        method: String = "GET",
+        body: [String: Any]? = nil,
+        authorized: Bool = true,
+        timeout: TimeInterval = 10,
+        captureWatermark: Bool = false
+    ) async throws -> (data: Data, watermark: ConversationClearWatermark) {
         guard let url = Self.requestURL(path, base: base) else {
             throw APIError.network
         }
@@ -263,7 +280,16 @@ actor API {
             }
             throw APIError.server(msg ?? L10n.format("出错了（%lld）", http.statusCode))
         }
-        return data
+        // 只有结束同频/拉黑需要水位，其他请求不解析响应体。
+        return (
+            data,
+            captureWatermark
+                ? ConversationClearWatermark.parse(
+                    body: data,
+                    dateHeader: http.value(forHTTPHeaderField: "Date")
+                )
+                : ConversationClearWatermark()
+        )
     }
 
     struct Empty: Decodable {}
@@ -864,9 +890,18 @@ actor API {
         _ = try await raw("/api/companions/\(userId)?pendingOnly=true", method: "DELETE")
     }
 
-    /// 拒绝邀请和解除同频是同一个动作
-    func removeCompanion(userId: Int) async throws {
-        _ = try await raw("/api/companions/\(userId)", method: "DELETE")
+    /// 拒绝邀请和解除同频是同一个动作。返回服务端水位供
+    /// 清会话墓碑使用（见 ConversationClearWatermark）。
+    /// 官方账号「慢客厅」不能结束同频：反馈通道不许被关。
+    @discardableResult
+    func removeCompanion(userId: Int) async throws -> ConversationClearWatermark {
+        guard !TanzhenOfficialAccount.isOfficial(userId) else {
+            throw APIError.server("官方账号不能结束同频或拉黑")
+        }
+        return try await rawWithWatermark(
+            "/api/companions/\(userId)", method: "DELETE",
+            captureWatermark: true
+        ).watermark
     }
 
     func companions() async throws -> CompanionList {
@@ -1142,14 +1177,24 @@ actor API {
     // MARK: - 拉黑
 
     func block(userId: Int) async throws {
+        // 官方账号「慢客厅」不能拉黑：菜单已隐藏，这里兜底，
+        // 任何路径误调用都不许关掉意见反馈通道。
+        guard !TanzhenOfficialAccount.isOfficial(userId) else {
+            throw APIError.server("官方账号不能结束同频或拉黑")
+        }
         let expectedToken = TokenStore.token
-        _ = try await raw("/api/users/\(userId)/block", method: "POST")
+        let watermark = try await rawWithWatermark(
+            "/api/users/\(userId)/block", method: "POST",
+            captureWatermark: true
+        ).watermark
         // 三条拉黑路径（聊天页/片刻详情/认识卡）统一口径：
         // 接口成功即持久化本机拉黑名单并清会话/草稿/快照/红点，
         // 不靠每个页面自觉——聊天页路径此前漏记名单，
         // 详情/认识卡路径此前不清会话行，重启后都会复活。
         await MainActor.run {
-            Session.current?.recordBlockedUser(userId, expectedToken: expectedToken)
+            Session.current?.recordBlockedUser(
+                userId, expectedToken: expectedToken, watermark: watermark
+            )
         }
     }
 

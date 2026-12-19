@@ -609,6 +609,231 @@ final class ChatMediaTests: XCTestCase {
         XCTAssertEqual(otherAccount.map(\.id), ["old-1"])
     }
 
+    /// 本机时钟快几分钟也不能误杀重新同频后的新消息：
+    /// 墓碑只认服务端水位。水位与新消息都在 2023 年，
+    /// 远早于本机现在——旧判据（本机时间）会把新消息删掉。
+    func testTombstoneUsesServerWatermarkNotLocalClock() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ChatLocalStore(rootURL: root)
+        let base = 1_700_000_000_000.0
+        func message(id: String, at offset: Double) -> ChatMessage {
+            ChatMessage(
+                id: id, senderId: 2, recipientId: 1, content: id,
+                createdAt: base + offset, kindRaw: "text", images: [], voice: nil
+            )
+        }
+        try await store.save(message(id: "old-1", at: 0), ownerID: 1, peerID: 2)
+        await store.removeConversation(
+            ownerID: 1, peerID: 2,
+            watermark: ConversationClearWatermark(serverTimeMs: base + 300_000)
+        )
+        // 清除前在途的未知旧消息（水位之前）不写回。
+        let inTransitOld = message(id: "old-2", at: 60_000)
+        let inTransitCleared = await store.isCleared(inTransitOld, ownerID: 1, peerID: 2)
+        XCTAssertTrue(inTransitCleared)
+        try await store.save(inTransitOld, ownerID: 1, peerID: 2)
+        // 已知 id 即使时间在水位之后也认 id，不复活。
+        let knownIDCleared = await store.isCleared(
+            message(id: "old-1", at: 900_000), ownerID: 1, peerID: 2
+        )
+        XCTAssertTrue(knownIDCleared)
+        // 重新同频后的新消息（服务端时间在水位之后）正常进来，
+        // 哪怕它远早于本机时钟的现在。
+        let fresh = message(id: "new-1", at: 360_000)
+        let freshCleared = await store.isCleared(fresh, ownerID: 1, peerID: 2)
+        XCTAssertFalse(freshCleared)
+        try await store.save(fresh, ownerID: 1, peerID: 2)
+        let stored = try await store.messages(ownerID: 1, peerID: 2)
+        XCTAssertEqual(stored.map(\.id), ["new-1"])
+    }
+
+    /// 拿不到服务端水位时退到已存消息最新服务端时间，
+    /// 仍不用本机时钟：新消息只要晚于旧消息就进来。
+    func testTombstoneFallbackUsesLatestStoredServerTime() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ChatLocalStore(rootURL: root)
+        let base = 1_700_000_000_000.0
+        func message(id: String, at offset: Double) -> ChatMessage {
+            ChatMessage(
+                id: id, senderId: 2, recipientId: 1, content: id,
+                createdAt: base + offset, kindRaw: "text", images: [], voice: nil
+            )
+        }
+        try await store.save(message(id: "old-1", at: 0), ownerID: 1, peerID: 2)
+        await store.removeConversation(ownerID: 1, peerID: 2)
+        let freshCleared = await store.isCleared(
+            message(id: "new-1", at: 60_000), ownerID: 1, peerID: 2
+        )
+        XCTAssertFalse(freshCleared)
+        let olderCleared = await store.isCleared(
+            message(id: "old-0", at: -60_000), ownerID: 1, peerID: 2
+        )
+        XCTAssertTrue(olderCleared)
+    }
+
+    /// 旧墓碑格式（纯数字本机时间）兼容读取；下一次清除
+    /// 写入新格式后不再认旧本机时间水位。
+    func testLegacyTombstoneFormatIsReadAndMigrated() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let account = root.appendingPathComponent("1", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: account, withIntermediateDirectories: true
+        )
+        try Data("{\"2\": 1700000001000}".utf8).write(
+            to: account.appendingPathComponent("cleared.json")
+        )
+        let store = ChatLocalStore(rootURL: root)
+        func message(id: String, at createdAt: Double) -> ChatMessage {
+            ChatMessage(
+                id: id, senderId: 2, recipientId: 1, content: id,
+                createdAt: createdAt, kindRaw: "text", images: [], voice: nil
+            )
+        }
+        let legacyOld = await store.isCleared(
+            message(id: "a", at: 1_700_000_000_500), ownerID: 1, peerID: 2
+        )
+        XCTAssertTrue(legacyOld)
+        let legacyFresh = await store.isCleared(
+            message(id: "b", at: 1_700_000_002_000), ownerID: 1, peerID: 2
+        )
+        XCTAssertFalse(legacyFresh)
+        // 带服务端水位再清一次：旧本机水位被取代。
+        await store.removeConversation(
+            ownerID: 1, peerID: 2,
+            watermark: ConversationClearWatermark(serverTimeMs: 1_700_000_000_200)
+        )
+        let migrated = await store.isCleared(
+            message(id: "c", at: 1_700_000_000_800), ownerID: 1, peerID: 2
+        )
+        XCTAssertFalse(migrated)
+    }
+
+    /// 服务端明确下发的序号水位：不大于水位的数字 id 是旧消息。
+    func testTombstoneNumericMessageIDWatermark() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ChatLocalStore(rootURL: root)
+        await store.removeConversation(
+            ownerID: 1, peerID: 2,
+            watermark: ConversationClearWatermark(
+                serverTimeMs: 1_700_000_000_000, maxNumericMessageID: 100
+            )
+        )
+        func message(id: String) -> ChatMessage {
+            ChatMessage(
+                id: id, senderId: 2, recipientId: 1, content: id,
+                createdAt: 1_700_000_060_000, kindRaw: "text", images: [], voice: nil
+            )
+        }
+        let oldByID = await store.isCleared(message(id: "99"), ownerID: 1, peerID: 2)
+        XCTAssertTrue(oldByID)
+        let freshByID = await store.isCleared(message(id: "101"), ownerID: 1, peerID: 2)
+        XCTAssertFalse(freshByID)
+    }
+
+    func testClearWatermarkParsingPrefersBodyThenDateHeader() {
+        let body = Data("{\"serverTime\": 1700000000123, \"clearedThroughMessageId\": 42}".utf8)
+        let parsed = ConversationClearWatermark.parse(
+            body: body, dateHeader: "Tue, 14 Nov 2023 22:13:20 GMT"
+        )
+        XCTAssertEqual(parsed.serverTimeMs, 1_700_000_000_123)
+        XCTAssertEqual(parsed.maxNumericMessageID, 42)
+        // 秒级与 ISO8601 字符串都认。
+        XCTAssertEqual(
+            ConversationClearWatermark.parse(
+                body: Data("{\"server_time\": 1700000000}".utf8), dateHeader: nil
+            ).serverTimeMs,
+            1_700_000_000_000
+        )
+        XCTAssertEqual(
+            ConversationClearWatermark.parse(
+                body: Data("{\"endedAt\": \"2023-11-14T22:13:20Z\"}".utf8),
+                dateHeader: nil
+            ).serverTimeMs,
+            1_700_000_000_000
+        )
+        // 响应体没有时间字段时退到 HTTP Date 头（服务端时钟）。
+        XCTAssertEqual(
+            ConversationClearWatermark.parse(
+                body: Data("{\"ok\": true}".utf8),
+                dateHeader: "Tue, 14 Nov 2023 22:13:20 GMT"
+            ).serverTimeMs,
+            1_700_000_000_000
+        )
+        XCTAssertNil(
+            ConversationClearWatermark.parse(body: Data(), dateHeader: nil).serverTimeMs
+        )
+    }
+
+    /// 官方账号「慢客厅」：判据集中、墓碑永不挡反馈通道。
+    func testOfficialAccountProtection() async throws {
+        XCTAssertTrue(TanzhenOfficialAccount.isOfficial(33))
+        XCTAssertFalse(TanzhenOfficialAccount.isOfficial(34))
+        let official = try JSONDecoder().decode(
+            PublicProfile.self,
+            from: Data("{\"id\": 33, \"publicId\": \"official\"}".utf8)
+        )
+        XCTAssertTrue(official.isOfficial)
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let account = root.appendingPathComponent("1", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: account, withIntermediateDirectories: true
+        )
+        // 即使旧数据里有官方账号墓碑，也不挡反馈消息。
+        try Data("{\"33\": 4102444800000}".utf8).write(
+            to: account.appendingPathComponent("cleared.json")
+        )
+        let store = ChatLocalStore(rootURL: root)
+        let feedback = ChatMessage(
+            id: "fb-1", senderId: 33, recipientId: 1, content: "意见",
+            createdAt: 1_700_000_000_000, kindRaw: "text", images: [], voice: nil
+        )
+        let cleared = await store.isCleared(feedback, ownerID: 1, peerID: 33)
+        XCTAssertFalse(cleared)
+    }
+
+    /// 清除广播与聊天页内存清理：收到信号后发送被拒绝。
+    func testConversationClearedBroadcastAndChatVMClear() async throws {
+        let center = NotificationCenter()
+        var received: [(Int, Int)] = []
+        let token = center.addObserver(
+            forName: .tanzhenConversationCleared, object: nil, queue: nil
+        ) { note in
+            if let clear = TanzhenDeletionBroadcast.conversationClear(
+                from: note.userInfo
+            ) {
+                received.append((clear.ownerID, clear.peerID))
+            }
+        }
+        defer { center.removeObserver(token) }
+        TanzhenDeletionBroadcast.conversationCleared(ownerID: 10, peerID: 20, center: center)
+        TanzhenDeletionBroadcast.conversationCleared(ownerID: 0, peerID: 20, center: center)
+        XCTAssertEqual(received.map(\.0), [10])
+        XCTAssertEqual(received.map(\.1), [20])
+
+        let profile = try JSONDecoder().decode(
+            PublicProfile.self,
+            from: Data("{\"id\": 20, \"publicId\": \"user20\"}".utf8)
+        )
+        let vm = await MainActor.run { ChatVM(profile: profile) }
+        await MainActor.run { vm.clearInMemory() }
+        let cleared = await MainActor.run { vm.conversationCleared }
+        XCTAssertTrue(cleared)
+        let messagesEmpty = await MainActor.run { vm.messages.isEmpty }
+        XCTAssertTrue(messagesEmpty)
+        let sent = await vm.send("还想发")
+        XCTAssertFalse(sent)
+    }
+
     private func decode(_ json: String) throws -> ChatMessage {
         try JSONDecoder().decode(ChatMessage.self, from: Data(json.utf8))
     }

@@ -113,6 +113,10 @@ struct ChatView: View {
     /// 当前是否正在编辑（键盘弹起），由编辑器 begin/end editing 回报，
     /// 只用于删媒体后决定是否恢复焦点，不参与收键盘。
     @State private var isLetterEditing = false
+    /// 会话已被清除（结束同频/拉黑，含点头像进认识卡后结束）：
+    /// 内存消息/草稿/待发图片已清、发送禁用，回到本页即退出。
+    /// 粘性标志：重新同频也不复活这个旧页面，新会话开新页。
+    @State private var conversationCleared = false
 
     init(profile: PublicProfile, directComposer: Bool = false, initialDraft: String = "") {
         self.profile = profile
@@ -213,8 +217,34 @@ struct ChatView: View {
                 AppBadgeCenter.shared.markRead(peerID: profile.id, messages: vm.messages)
             }
         }
-        .onAppear { chatAppeared = true }
+        .onAppear {
+            chatAppeared = true
+            // 被认识卡盖住时结束同频：当时只清内存禁用发送，
+            // 返回本页这一刻退出，不停留在已清会话上。
+            if conversationCleared
+                || (session.locallyBlockedUserIDs.contains(profile.id)
+                    && !profile.isOfficial) {
+                handleConversationCleared()
+                dismiss()
+            }
+        }
         .onDisappear { chatAppeared = false }
+        .onReceive(
+            NotificationCenter.default.publisher(for: .tanzhenConversationCleared)
+        ) { note in
+            guard let clear = TanzhenDeletionBroadcast.conversationClear(
+                from: note.userInfo
+            ), clear.ownerID == session.me?.id,
+               clear.peerID == profile.id else { return }
+            handleConversationCleared()
+        }
+        .onChange(of: session.locallyBlockedUserIDs) { _, blockedIDs in
+            // 结束同频先隐藏会话再清磁盘：隐藏信号一到就清内存，
+            // 不等清理完成。官方账号永不隐藏（反馈通道）。
+            if blockedIDs.contains(profile.id), !profile.isOfficial {
+                handleConversationCleared()
+            }
+        }
         .onChange(of: session.me?.id) { _, ownerID in
             if let chatOwnerID, ownerID != chatOwnerID {
                 // 换账号/退出：本页草稿与待发内容属于旧账号，直接退出，
@@ -324,12 +354,16 @@ struct ChatView: View {
                     Button("相处提示", systemImage: "heart.text.square") {
                         showConnectionGuide = true
                     }
-                    Divider()
-                    Button("不再同频", role: .destructive) {
-                        showEndConfirm = true
-                    }
-                    Button("拉黑这个人", systemImage: "hand.raised", role: .destructive) {
-                        showBlockConfirm = true
+                    // 官方账号「慢客厅」没有结束同频/拉黑入口：
+                    // 意见反馈通道不许被关。普通用户不受影响。
+                    if !profile.isOfficial {
+                        Divider()
+                        Button("不再同频", role: .destructive) {
+                            showEndConfirm = true
+                        }
+                        Button("拉黑这个人", systemImage: "hand.raised", role: .destructive) {
+                            showBlockConfirm = true
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -343,7 +377,7 @@ struct ChatView: View {
             if composerVisible {
                 EmptyView()
             } else {
-                composer
+                composer.disabled(conversationCleared)
             }
         }
     }
@@ -367,6 +401,7 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showVoiceRecorder) {
             VoiceRecorderSheet(confirmTitle: composerVisible ? "插入这段语音" : "发送这段语音") { data, durationMs in
+                guard !conversationCleared else { return }
                 let voice = PendingVoiceMessage(data: data, durationMs: durationMs)
                 if composerVisible {
                     insertLetterBlock(LetterDraftBlock(voice: voice))
@@ -388,6 +423,7 @@ struct ChatView: View {
             // AI 建议只填入输入框，绝不自动发送；发不发由用户决定。
             // AI 助手只润色聊天输入框；阅后即焚信纸禁用，正文不经过第三方 AI。
             AssistantPolishSheet(initialDraft: draft) { suggestion in
+                guard !conversationCleared else { return }
                 draft = suggestion
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(350))
@@ -2166,7 +2202,8 @@ struct ChatView: View {
 
     private var canSend: Bool {
         let content = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !preparingImages
+        return !conversationCleared
+            && !preparingImages
             && pendingVoice == nil
             && content.count <= ChatVM.maximumLength
             && (!pendingImages.isEmpty || !content.isEmpty)
@@ -2201,8 +2238,9 @@ struct ChatView: View {
         selectedPhotoItems = []
         preparingImages = false
         capturedImageDestination = nil
-        // 账号已切换：过期回调直接丢弃，图片不进任何人的输入框/草稿。
-        guard session.me?.id == ownerID else { return }
+        // 账号已切换/会话已清除：过期回调直接丢弃，
+        // 图片不进任何人的输入框/草稿，已清会话不复活。
+        guard session.me?.id == ownerID, !conversationCleared else { return }
         switch destination {
         case .letter:
             insertLetterBlocks(prepared.map { LetterDraftBlock(image: $0) })
@@ -2237,7 +2275,7 @@ struct ChatView: View {
             return
         }
         capturedImageDestination = nil
-        guard session.me?.id == ownerID else { return }
+        guard session.me?.id == ownerID, !conversationCleared else { return }
         switch destination {
         case .letter:
             insertLetterBlock(LetterDraftBlock(image: prepared))
@@ -2286,7 +2324,7 @@ struct ChatView: View {
     }
 
     private func restoreLetterDraft(ownerID: Int) {
-        guard !letterDraftRestored else { return }
+        guard !letterDraftRestored, !conversationCleared else { return }
         letterDraftRestored = true
         guard let draft = LetterDraftStore.load(ownerID: ownerID, peerID: profile.id)
         else { return }
@@ -2445,6 +2483,7 @@ struct ChatView: View {
     }
 
     private func sendComposerContent() async {
+        guard !conversationCleared else { return }
         // 防重入：落字等待与寄出全程不可重入，连点只寄一份；
         // 成功/失败/空信返回都在 defer 释放，可继续写再寄。
         guard !isSendingComposer else { return }
@@ -2513,7 +2552,7 @@ struct ChatView: View {
     }
 
     private func sendPendingImages() async {
-        guard !pendingImages.isEmpty else { return }
+        guard !conversationCleared, !pendingImages.isEmpty else { return }
         // 图文一次发出：发送开始时定格图片与文字，入队成功才清托盘；
         // 入队期间用户改了输入框，新文字保留不被误清。失败时图片与
         // 文字都留在输入区，可原样重试（同一 clientID 不重复入队）。
@@ -2621,17 +2660,48 @@ struct ChatView: View {
         }
     }
 
+    /// 会话被清除（自己结束/拉黑，或点头像进认识卡后结束）：
+    /// 内存消息、输入框草稿、待发图片/语音、信纸草稿一并清，
+    /// 发送禁用；退出时机由调用方定（本页可见时结束完退出，
+    /// 被盖住时返回本页的 onAppear 退出），不在这里抢导航。
+    private func handleConversationCleared() {
+        guard !profile.isOfficial else { return }
+        conversationCleared = true
+        vm.clearInMemory()
+        draft = ""
+        pendingImages = []
+        selectedPhotoItems = []
+        pendingVoice = nil
+        imageDraftIdentity.reset()
+        capturedImageDestination = nil
+        preparingImages = false
+        letterBlocks = [LetterDraftBlock(text: "")]
+        letterAssistantUsed = false
+        letterDraftSuppressed = true
+        letterDraftSaveTask?.cancel()
+        showLetterComposer = false
+        readingBurnMessage = nil
+        readingBurnMedia = [:]
+        forwardingMessage = nil
+        pendingImageForward = nil
+        fullScreenImage = nil
+        readerFullScreenImage = nil
+        composerFocused = false
+        voicePlayer.stop()
+    }
+
     private func endCompanion() async {
+        guard !profile.isOfficial else { return }
         do {
-            try await API.shared.removeCompanion(userId: profile.id)
-            letterDraftSuppressed = true
-            letterDraftSaveTask?.cancel()
-            if let ownerID = session.me?.id {
-                // 只清主动结束一方的本机记录，对方手机上的保留。
-                await ConversationClearer.clear(ownerID: ownerID, peerID: profile.id)
-            }
-            session.markUserBlocked(profile.id)
-            await AppBadgeCenter.shared.refreshUnread()
+            let watermark = try await API.shared.removeCompanion(userId: profile.id)
+            // 统一收尾（与认识卡入口一致）：隐藏会话 + 清记录/
+            // 草稿/墓碑 + 清快照。只清主动结束一方，对方保留。
+            await session.finishEndingCompanionship(
+                peerID: profile.id,
+                publicID: profile.publicId,
+                watermark: watermark
+            )
+            handleConversationCleared()
             dismiss()
         } catch {
             actionError = error.localizedDescription
@@ -2639,13 +2709,19 @@ struct ChatView: View {
     }
 
     private func block() async {
+        guard !profile.isOfficial else { return }
         do {
             try await API.shared.block(userId: profile.id)
             letterDraftSuppressed = true
             letterDraftSaveTask?.cancel()
             if let ownerID = session.me?.id {
                 await ConversationClearer.clear(ownerID: ownerID, peerID: profile.id)
+                await ContentSnapshotStore.shared.invalidateCompanions(ownerID: ownerID)
+                await ContentSnapshotStore.shared.removeUserLookup(
+                    ownerID: ownerID, publicID: profile.publicId
+                )
             }
+            handleConversationCleared()
             await AppBadgeCenter.shared.refreshUnread()
             dismiss()
         } catch {
@@ -3518,6 +3594,9 @@ final class ChatVM: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var sendError: String?
     @Published private(set) var hasLoadedLocal = false
+    /// 会话已清除（结束同频/拉黑）：内存已清，发送/重试/刷新
+    /// 全部禁用，在途投递与同步的回写一律丢弃，不复活。
+    @Published private(set) var conversationCleared = false
     private var deliveringMessageIDs: Set<String> = []
     private var isRefreshing = false
     private var loadGeneration = 0
@@ -3530,8 +3609,22 @@ final class ChatVM: ObservableObject {
         self.profile = profile
     }
 
+    /// 清除信号到达：清内存消息并作废在途 load/refresh，
+    /// 之后任何发送入口都拒绝（见 queue/retry/load/refresh）。
+    func clearInMemory() {
+        conversationCleared = true
+        loadGeneration += 1
+        messages = []
+        peerGentleStatus = nil
+        error = nil
+        sendError = nil
+        isLoading = false
+        isSending = false
+    }
+
     func load(ownerID: Int) async {
-        guard ownerID > 0, let expectedToken = TokenStore.token else { return }
+        guard !conversationCleared,
+              ownerID > 0, let expectedToken = TokenStore.token else { return }
         loadGeneration += 1
         let generation = loadGeneration
         defer {
@@ -3591,7 +3684,8 @@ final class ChatVM: ObservableObject {
     }
 
     private func isCurrentLoad(_ generation: Int, ownerID: Int, expectedToken: String) -> Bool {
-        generation == loadGeneration
+        !conversationCleared
+            && generation == loadGeneration
             && self.ownerID == ownerID
             && TokenStore.token == expectedToken
             && !Task.isCancelled
@@ -3599,7 +3693,8 @@ final class ChatVM: ObservableObject {
 
     /// 只在聊天页位于前台时调用；网络波动时保持现有对话，不显示催促式错误。
     func refresh(ownerID: Int) async {
-        guard let expectedToken = TokenStore.token else { return }
+        guard !conversationCleared,
+              let expectedToken = TokenStore.token else { return }
         if self.ownerID != ownerID {
             // 账号已变：旧账号消息不许留在新账号的列表里。
             // 在途投递不靠这里取消，它自己核对绑定令牌。
@@ -3766,6 +3861,7 @@ final class ChatVM: ObservableObject {
     }
 
     func retry(_ message: ChatMessage) async {
+        guard !conversationCleared else { return }
         // 重试重新绑定当前账号：只能重试自己账号的待投递消息，
         // 换账号后旧账号的失败消息不许以新账号重试发出。
         guard let binding = ChatDeliveryBinding.make(ownerID: ownerID, token: boundToken),
@@ -3900,6 +3996,8 @@ final class ChatVM: ObservableObject {
     }
 
     private func append(_ message: ChatMessage) {
+        // 已清会话：在途投递/焚毁的回写不许把消息写回内存。
+        guard !conversationCleared else { return }
         if let index = messages.firstIndex(where: { $0.id == message.id }) {
             messages[index] = message
         } else {
@@ -3916,6 +4014,8 @@ final class ChatVM: ObservableObject {
     }
 
     private func queue(_ message: ChatMessage, media: [String: Data] = [:]) async -> Bool {
+        // 已清会话绝不入队：底层聊天页点发送不复活会话。
+        guard !conversationCleared else { return false }
         // 入队即绑定发送账号（账号 + 令牌成对）：令牌已变说明账号
         // 状态变了，拒绝入队、草稿保留，绝不拿旧草稿配新令牌发。
         guard let binding = ChatDeliveryBinding.make(ownerID: ownerID, token: boundToken),
@@ -3971,7 +4071,8 @@ final class ChatVM: ObservableObject {
 
         func requireCurrentBinding() throws {
             guard binding.isStillCurrent(currentToken: TokenStore.token),
-                  !Task.isCancelled
+                  !Task.isCancelled,
+                  !conversationCleared
             else { throw CancellationError() }
         }
 

@@ -181,9 +181,18 @@ final class Session: ObservableObject {
     /// 统一走 recordBlockedUser 持久化；解除同频不是拉黑，
     /// 不能因为共用这个入口就被持久化成拉黑。
     func markUserBlocked(_ userID: Int) {
-        guard userID > 0, me != nil else { return }
+        // 官方账号「慢客厅」永不隐藏：意见反馈通道不许被关。
+        guard userID > 0, me != nil,
+              !TanzhenOfficialAccount.isOfficial(userID) else { return }
         sessionHiddenUserIDs.insert(userID)
         publishBlockedUsers()
+    }
+
+''    /// 是否被真正拉黑（持久化名单）。结束同频的本次运行隐藏
+    /// 不算拉黑：认识卡仍可看、关系刷新后可重新邀请，只是
+    /// 会话与列表先藏起来。认识卡显隐只认这个口径。
+    func isPersistentlyBlocked(_ userID: Int) -> Bool {
+        persistedBlockedUserIDs.contains(userID)
     }
 
     /// 重新成为同频后解除本次会话临时隐藏（结束同频时藏的），
@@ -197,8 +206,13 @@ final class Session: ObservableObject {
     /// 持久化名单（按账号）+ 清会话/草稿/快照 + 红点口径同步。
     /// 片刻详情/认识卡路径还会自己清带 publicID 的快照文件，
     /// 这里清的是不依赖 publicID 的部分，重复清无害。
-    func recordBlockedUser(_ userID: Int, expectedToken: String?) {
+    func recordBlockedUser(
+        _ userID: Int,
+        expectedToken: String?,
+        watermark: ConversationClearWatermark? = nil
+    ) {
         guard userID > 0,
+              !TanzhenOfficialAccount.isOfficial(userID),
               let ownerID = me?.id, ownerID != userID,
               let expectedToken, TokenStore.token == expectedToken else { return }
         if blockedOwnerID != ownerID {
@@ -213,7 +227,9 @@ final class Session: ObservableObject {
         publishBlockedUsers()
         AppBadgeCenter.shared.applyBlockedIDs(locallyBlockedUserIDs, ownerID: ownerID)
         Task {
-            await ConversationClearer.clear(ownerID: ownerID, peerID: userID)
+            await ConversationClearer.clear(
+                ownerID: ownerID, peerID: userID, watermark: watermark
+            )
             await ContentSnapshotStore.shared.removeUser(
                 ownerID: ownerID,
                 userID: userID,
@@ -221,6 +237,36 @@ final class Session: ObservableObject {
             )
             await AppBadgeCenter.shared.refreshUnread()
         }
+    }
+
+    /// 结束同频的统一收尾，聊天页与认识卡两个入口都走这里，
+    /// 口径一致：隐藏会话（本次运行）+ 清本机记录/草稿/墓碑
+    /// （含广播让底层聊天页清内存禁用发送）+ 清同频与认识卡
+    /// 快照 + 红点刷新。此前聊天页只隐藏不清快照、认识卡只清
+    /// 快照不隐藏，底层聊天页内存消息还在，点发送会话复活。
+    /// 结束同频不是拉黑：隐藏只在本次运行，不持久化成拉黑；
+    /// 重新同频后 unhideUser 解除。官方账号永不走这里。
+    func finishEndingCompanionship(
+        peerID: Int,
+        publicID: String,
+        watermark: ConversationClearWatermark?
+    ) async {
+        guard peerID > 0,
+              !TanzhenOfficialAccount.isOfficial(peerID),
+              let ownerID = me?.id, ownerID != peerID else { return }
+        // 先隐藏：信息/同频列表与底层聊天页立即收到信号，
+        // 不等磁盘清理完成才消失。
+        markUserBlocked(peerID)
+        await ConversationClearer.clear(
+            ownerID: ownerID, peerID: peerID, watermark: watermark
+        )
+        await ContentSnapshotStore.shared.invalidateCompanions(ownerID: ownerID)
+        if !publicID.isEmpty {
+            await ContentSnapshotStore.shared.removeUserLookup(
+                ownerID: ownerID, publicID: publicID
+            )
+        }
+        await AppBadgeCenter.shared.refreshUnread()
     }
 
     /// 注销账号时清掉该账号持久化的拉黑名单。
@@ -240,7 +286,10 @@ final class Session: ObservableObject {
         blockedOwnerID = ownerID
         sessionHiddenUserIDs = []
         let data = TanzhenEnvironment.defaults.data(forKey: BlockedUsersStore.storageKey) ?? Data()
+        // 官方账号若曾被误记进名单（旧版本），加载时摘掉，
+        // 意见反馈通道不能被历史数据关掉。
         persistedBlockedUserIDs = BlockedUsersStore.ids(for: ownerID, in: data)
+            .filter { !TanzhenOfficialAccount.isOfficial($0) }
         publishBlockedUsers()
     }
 

@@ -952,6 +952,124 @@ struct Me: Codable, Equatable {
     }
 }
 
+/// 官方账号「慢客厅」：users.id=33。服务端资料目前没有
+/// isOfficial 之类标记字段，只能以 id 判定；所有结束同频/
+/// 拉黑/清会话入口统一经这里，不再各处写死 33。反馈通道
+/// （给探真提意见）直达这个账号，无需同频，绝不能被关掉。
+/// 后端若下发 isOfficial 标记，应改为优先认标记、id 兜底。
+enum TanzhenOfficialAccount {
+    static let userID = 33
+
+    static func isOfficial(_ userID: Int) -> Bool {
+        userID == Self.userID
+    }
+}
+
+/// 清会话墓碑的服务端水位：只认服务端时钟/序号，绝不用本机
+/// 时间——本机时钟快几分钟时，拿本机时间比服务端消息时间会
+/// 把重新同频后的新消息误判成旧消息并删掉服务端副本。
+/// serverTimeMs 来自结束同频/拉黑接口响应体字段（后端若加）
+/// 或 HTTP Date 头（服务端时钟，秒级）；maxNumericMessageID
+/// 只认服务端明确下发的序号水位，本机不自行推断 id 序号。
+struct ConversationClearWatermark: Equatable {
+    var serverTimeMs: Double?
+    var maxNumericMessageID: Int64?
+
+    init(serverTimeMs: Double? = nil, maxNumericMessageID: Int64? = nil) {
+        self.serverTimeMs = serverTimeMs
+        self.maxNumericMessageID = maxNumericMessageID
+    }
+
+    /// 从接口响应解析水位：响应体字段优先（毫秒/秒/ISO8601
+    /// 都认），没有再退到 HTTP Date 头。两者都没有返回空水位，
+    /// 调用方退到本机已存消息的最新服务端时间，仍不用本机时钟。
+    static func parse(body: Data, dateHeader: String?) -> ConversationClearWatermark {
+        var watermark = ConversationClearWatermark()
+        if let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            watermark = parse(object: object)
+            if watermark.serverTimeMs == nil,
+               let nested = object["data"] as? [String: Any] {
+                let inner = parse(object: nested)
+                watermark.serverTimeMs = inner.serverTimeMs
+                watermark.maxNumericMessageID =
+                    watermark.maxNumericMessageID ?? inner.maxNumericMessageID
+            }
+        }
+        if watermark.serverTimeMs == nil, let dateHeader {
+            watermark.serverTimeMs = httpDateMs(dateHeader)
+        }
+        return watermark
+    }
+
+    private static func parse(object: [String: Any]) -> ConversationClearWatermark {
+        let timeKeys = [
+            "serverTime", "server_time", "serverNow", "server_now",
+            "clearedAt", "cleared_at", "endedAt", "ended_at",
+            "removedAt", "removed_at", "now", "timestamp",
+        ]
+        var timeMs: Double?
+        for key in timeKeys where timeMs == nil {
+            timeMs = timestampMs(object[key])
+        }
+        let idKeys = [
+            "clearedThroughMessageId", "cleared_through_message_id",
+            "maxMessageId", "max_message_id",
+            "lastMessageId", "last_message_id",
+            "messageIdWatermark", "message_id_watermark",
+        ]
+        var maxID: Int64?
+        for key in idKeys where maxID == nil {
+            if let number = object[key] as? NSNumber,
+               CFGetTypeID(number) != CFBooleanGetTypeID() {
+                maxID = number.int64Value
+            } else if let text = object[key] as? String {
+                maxID = Int64(text)
+            }
+        }
+        return ConversationClearWatermark(
+            serverTimeMs: timeMs,
+            maxNumericMessageID: maxID
+        )
+    }
+
+    /// 数字时间戳：大于 1e10 按毫秒，否则按秒；字符串认数字
+    /// 与 ISO8601（含小数秒）。
+    static func timestampMs(_ value: Any?) -> Double? {
+        if let number = value as? NSNumber {
+            // JSON 布尔也是 NSNumber，不能把 true 当时间戳 1。
+            guard CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+            let raw = number.doubleValue
+            guard raw > 0 else { return nil }
+            return raw > 10_000_000_000 ? raw : raw * 1_000
+        }
+        guard let text = (value as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !text.isEmpty else { return nil }
+        if let raw = Double(text) {
+            guard raw > 0 else { return nil }
+            return raw > 10_000_000_000 ? raw : raw * 1_000
+        }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: text) {
+            return date.timeIntervalSince1970 * 1_000
+        }
+        if let date = ISO8601DateFormatter().date(from: text) {
+            return date.timeIntervalSince1970 * 1_000
+        }
+        return nil
+    }
+
+    static func httpDateMs(_ header: String) -> Double? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        guard let date = formatter.date(from: header) else { return nil }
+        return date.timeIntervalSince1970 * 1_000
+    }
+}
+
 /// 别人扫码或搜索探真ID 之后看到的档案。
 /// 刻意只有统计，没有任何正文——ID 会被分享出去，带上内容就等于把日记本给别人。
 struct PublicProfile: Codable, Hashable, Identifiable {
@@ -995,6 +1113,9 @@ struct PublicProfile: Codable, Hashable, Identifiable {
         interestTags = try c.decodeIfPresent([String].self, forKey: .interestTags) ?? []
         boundaryNote = try c.decodeIfPresent(String.self, forKey: .boundaryNote)
     }
+
+    /// 是否官方账号「慢客厅」（见 TanzhenOfficialAccount）。
+    var isOfficial: Bool { TanzhenOfficialAccount.isOfficial(id) }
 
     var displayName: String {
         let value = nickname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -1663,6 +1784,11 @@ extension Notification.Name {
     /// （userInfo["ownerId"] / ["peerId"] / ["messageId"]）：
     /// 会话列表收到即重读该会话最后一条，预览即时一致。
     static let tanzhenChatMessageDeleted = Notification.Name("tanzhen.chat.message.deleted")
+    /// 整个会话被清除广播（结束同频/拉黑，
+    /// userInfo["ownerId"] / ["peerId"]）：底层还开着的聊天页
+    /// 收到即清内存消息/草稿/待发图片并禁用发送，返回时退出，
+    /// 不许点发送把已清会话复活。
+    static let tanzhenConversationCleared = Notification.Name("tanzhen.conversation.cleared")
 }
 
 /// 所有删除路径统一走这里广播，避免某条路径只删自己列表、
@@ -1694,6 +1820,27 @@ enum TanzhenDeletionBroadcast {
             object: nil,
             userInfo: ["ownerId": ownerID, "peerId": peerID, "messageId": messageID]
         )
+    }
+
+    static func conversationCleared(
+        ownerID: Int,
+        peerID: Int,
+        center: NotificationCenter = .default
+    ) {
+        guard ownerID > 0, peerID > 0 else { return }
+        center.post(
+            name: .tanzhenConversationCleared,
+            object: nil,
+            userInfo: ["ownerId": ownerID, "peerId": peerID]
+        )
+    }
+
+    static func conversationClear(
+        from userInfo: [AnyHashable: Any]?
+    ) -> (ownerID: Int, peerID: Int)? {
+        guard let ownerID = userInfo?["ownerId"] as? Int,
+              let peerID = userInfo?["peerId"] as? Int else { return nil }
+        return (ownerID, peerID)
     }
 
     static func postID(from userInfo: [AnyHashable: Any]?) -> Int? {

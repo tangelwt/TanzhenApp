@@ -409,8 +409,9 @@ actor ChatLocalStore {
         peerID: Int,
         media: [String: Data] = [:]
     ) throws {
-        // 已清除会话的墓碑：清除时刻之前的旧消息（在途投递/中继残留）
-        // 不得写回，重新同频后只有新消息能进来。
+        // 已清除会话的墓碑（服务端水位+已知 id 集，不用本机时钟）：
+        // 清除前的旧消息（在途投递/中继残留）不得写回，
+        // 重新同频后的新消息正常进来。
         if isCleared(message, ownerID: ownerID, peerID: peerID) { return }
         let directory = conversationURL(ownerID: ownerID, peerID: peerID)
         try createProtectedDirectory(directory)
@@ -619,17 +620,55 @@ actor ChatLocalStore {
     }
 
     /// 清除与对方的全部本机记录（消息/媒体/资料），并记墓碑：
-    /// 清除时刻之前的消息之后再同步到也不写回，重新同频从零开始。
-    /// 返回被删附件 id，调用方据此清图片内存缓存。
+    /// 清除之前的旧消息之后再同步到也不写回，重新同频从零开始。
+    /// 墓碑判据只用服务端水位（接口响应时间/Date 头，见
+    /// ConversationClearWatermark）+ 本机已存消息 id 集，绝不用
+    /// 本机时钟：本机快几分钟时旧判据会把重新同频后的新消息
+    /// 误杀并删服务端副本。拿不到服务端水位时退到已存消息的
+    /// 最新服务端时间（待投递的本机时间不算）——宁可一条在途
+    /// 旧消息复活，也不能误杀新消息。返回被删附件 id。
     @discardableResult
-    func removeConversation(ownerID: Int, peerID: Int) -> [String] {
+    func removeConversation(
+        ownerID: Int,
+        peerID: Int,
+        watermark: ConversationClearWatermark? = nil
+    ) -> [String] {
         let stored = (try? messages(ownerID: ownerID, peerID: peerID)) ?? []
         let attachmentIDs = stored.flatMap { attachmentIDs(of: $0).map(\.id) }
-        let latest = stored.map(\.createdAt).max() ?? 0
-        var cleared = clearedAtByPeer(ownerID: ownerID)
-        cleared[String(peerID)] = max(
-            cleared[String(peerID)] ?? 0,
-            max(Date().timeIntervalSince1970 * 1_000, latest)
+        var cleared = tombstonesByPeer(ownerID: ownerID)
+        let previous = cleared[String(peerID)]
+        // 已存消息里只有服务端确认过的时间可信；待投递消息的
+        // createdAt 是本机时钟，绝不能进水位（其 id 进 id 集）。
+        let latestServerMs = stored
+            .filter { $0.deliveryState == nil }
+            .map { Self.createdAtMs($0.createdAt) }
+            .max()
+        let serverWatermarkMs = [
+            previous?.serverWatermarkMs,
+            watermark?.serverTimeMs,
+            latestServerMs,
+        ].compactMap { $0 }.max()
+        var knownIDs = previous?.messageIDs ?? []
+        var seen = Set(knownIDs)
+        for message in stored.sorted(by: { $0.createdAt < $1.createdAt })
+        where seen.insert(message.id).inserted {
+            knownIDs.append(message.id)
+        }
+        // id 集只兜底已知旧消息，封顶保留最近的，避免墓碑无限长。
+        if knownIDs.count > 2_000 {
+            knownIDs = Array(knownIDs.suffix(2_000))
+        }
+        cleared[String(peerID)] = ClearedConversationTombstone(
+            serverWatermarkMs: serverWatermarkMs,
+            maxNumericMessageID: [
+                previous?.maxNumericMessageID,
+                watermark?.maxNumericMessageID,
+            ].compactMap { $0 }.max(),
+            messageIDs: knownIDs,
+            // 旧墓碑的本机时间水位只在还没有服务端水位时保留
+            // 兼容读取；有了服务端水位就不再认本机时钟。
+            legacyClearedAtMs: serverWatermarkMs == nil
+                ? previous?.legacyClearedAtMs : nil
         )
         try? createProtectedDirectory(accountURL(ownerID: ownerID))
         try? encoder.encode(cleared).write(
@@ -641,17 +680,30 @@ actor ChatLocalStore {
     }
 
     func isCleared(_ message: ChatMessage, ownerID: Int, peerID: Int) -> Bool {
-        guard let clearedAt = clearedAtByPeer(ownerID: ownerID)[String(peerID)] else { return false }
-        return message.createdAt <= clearedAt
+        // 官方账号「慢客厅」反馈通道永不被墓碑挡（旧数据兜底）。
+        guard !TanzhenOfficialAccount.isOfficial(peerID),
+              let tombstone = tombstonesByPeer(ownerID: ownerID)[String(peerID)]
+        else { return false }
+        return tombstone.contains(message)
+    }
+
+    /// 消息时间统一成毫秒：服务端下发毫秒，兼容秒级旧数据。
+    static func createdAtMs(_ createdAt: Double) -> Double {
+        createdAt > 10_000_000_000 ? createdAt : createdAt * 1_000
     }
 
     private func clearedURL(ownerID: Int) -> URL {
         accountURL(ownerID: ownerID).appendingPathComponent("cleared.json")
     }
 
-    private func clearedAtByPeer(ownerID: Int) -> [String: Double] {
-        guard let data = try? Data(contentsOf: clearedURL(ownerID: ownerID)) else { return [:] }
-        return (try? decoder.decode([String: Double].self, from: data)) ?? [:]
+    private func tombstonesByPeer(
+        ownerID: Int
+    ) -> [String: ClearedConversationTombstone] {
+        guard let data = try? Data(contentsOf: clearedURL(ownerID: ownerID))
+        else { return [:] }
+        return (try? decoder.decode(
+            [String: ClearedConversationTombstone].self, from: data
+        )) ?? [:]
     }
 
     func removeAccount(ownerID: Int) {
@@ -732,20 +784,97 @@ actor ChatLocalStore {
     }
 }
 
+/// 清会话墓碑（cleared.json 每对方一条）：
+/// - serverWatermarkMs：服务端时钟水位，created_at 不晚于它
+///   的是清除前旧消息（在途投递/中继残留），不写回；
+/// - messageIDs：清除时本机已存的消息 id 集，时间再怪也认 id；
+/// - maxNumericMessageID：仅服务端明确下发的序号水位；
+/// - legacyClearedAtMs：旧格式（纯数字本机时间）兼容读取，
+///   只在没有服务端水位时生效，下一次清除即被服务端水位取代。
+/// 编码一律写新格式；解码兼容旧纯数字与新对象混排。
+struct ClearedConversationTombstone: Codable, Equatable {
+    var serverWatermarkMs: Double?
+    var maxNumericMessageID: Int64?
+    var messageIDs: [String]
+    var legacyClearedAtMs: Double?
+
+    init(
+        serverWatermarkMs: Double? = nil,
+        maxNumericMessageID: Int64? = nil,
+        messageIDs: [String] = [],
+        legacyClearedAtMs: Double? = nil
+    ) {
+        self.serverWatermarkMs = serverWatermarkMs
+        self.maxNumericMessageID = maxNumericMessageID
+        self.messageIDs = messageIDs
+        self.legacyClearedAtMs = legacyClearedAtMs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case serverWatermarkMs
+        case maxNumericMessageID
+        case messageIDs
+        case legacyClearedAtMs
+    }
+
+    init(from decoder: Decoder) throws {
+        if let legacy = try? decoder.singleValueContainer().decode(Double.self) {
+            self.init(legacyClearedAtMs: legacy)
+            return
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        serverWatermarkMs = try container.decodeIfPresent(
+            Double.self, forKey: .serverWatermarkMs
+        )
+        maxNumericMessageID = try container.decodeIfPresent(
+            Int64.self, forKey: .maxNumericMessageID
+        )
+        messageIDs = try container.decodeIfPresent(
+            [String].self, forKey: .messageIDs
+        ) ?? []
+        legacyClearedAtMs = try container.decodeIfPresent(
+            Double.self, forKey: .legacyClearedAtMs
+        )
+    }
+
+    func contains(_ message: ChatMessage) -> Bool {
+        if messageIDs.contains(message.id) { return true }
+        if let maxNumericMessageID,
+           let numericID = Int64(message.id),
+           numericID <= maxNumericMessageID {
+            return true
+        }
+        let createdMs = ChatLocalStore.createdAtMs(message.createdAt)
+        if let serverWatermarkMs {
+            return createdMs <= serverWatermarkMs
+        }
+        if let legacyClearedAtMs {
+            return createdMs <= legacyClearedAtMs
+        }
+        return false
+    }
+}
+
 /// 主动结束同频/拉黑的统一清会话收尾（只清本机，被结束方保留记录）：
 /// 草稿 + 本机记录（含墓碑）+ 图片缓存 + 列表广播 + 未读摘除。
 @MainActor
 enum ConversationClearer {
     /// 官方账号「慢客厅」走特殊通道（意见反馈无需同频），
-    /// 不在同频名单里也不能被清掉。users.id=33。
-    static let officialPeerID = 33
+    /// 不在同频名单里也不能被清掉（见 TanzhenOfficialAccount）。
+    static let officialPeerID = TanzhenOfficialAccount.userID
 
-    static func clear(ownerID: Int, peerID: Int) async {
-        guard ownerID > 0, peerID > 0, peerID != officialPeerID else { return }
+    static func clear(
+        ownerID: Int,
+        peerID: Int,
+        watermark: ConversationClearWatermark? = nil
+    ) async {
+        guard ownerID > 0, peerID > 0,
+              !TanzhenOfficialAccount.isOfficial(peerID) else { return }
         LetterDraftStore.clear(ownerID: ownerID, peerID: peerID)
         let attachmentIDs = await ChatLocalStore.shared.removeConversation(
             ownerID: ownerID,
-            peerID: peerID
+            peerID: peerID,
+            watermark: watermark
         )
         ChatImageLoader.evictCachedImages(
             ownerID: ownerID,
@@ -754,6 +883,10 @@ enum ConversationClearer {
         )
         TanzhenDeletionBroadcast.chatMessageDeleted(
             ownerID: ownerID, peerID: peerID, messageID: ""
+        )
+        // 底层还开着的聊天页收到即清内存并禁用发送，不复活。
+        TanzhenDeletionBroadcast.conversationCleared(
+            ownerID: ownerID, peerID: peerID
         )
         AppBadgeCenter.shared.forgetPeer(peerID, ownerID: ownerID)
     }
@@ -822,8 +955,9 @@ actor ChatInbox {
             let messagePeerID = message.senderId == ownerID ? message.recipientId : message.senderId
             if let peerID, messagePeerID != peerID { continue }
 
-            // 关系已结束并清过记录：清除时刻之前的残留中继不落盘，
+            // 关系已结束并清过记录：墓碑判定的残留中继不落盘，
             // 直接确认让服务端删副本，重新同频也不复活旧消息。
+            // 墓碑只认服务端水位，本机时钟快也不会误杀新消息。
             if await ChatLocalStore.shared.isCleared(message, ownerID: ownerID, peerID: messagePeerID) {
                 if message.isBurnAfterRead, message.senderId != ownerID {
                     try? await API.shared.burnMessages(from: messagePeerID, ids: [message.id])

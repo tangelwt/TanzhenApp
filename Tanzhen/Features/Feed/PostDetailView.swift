@@ -117,8 +117,12 @@ struct PostDetailView: View {
                             }
                         } else if source != .records {
                             Button("举报这条内容", systemImage: "flag") { showReport = true }
-                            Button("拉黑这个人", systemImage: "hand.raised", role: .destructive) {
-                                showBlockConfirm = true
+                            // 官方账号「慢客厅」（每日一问）不能拉黑：
+                            // 意见反馈通道不许被关。普通用户不受影响。
+                            if !TanzhenOfficialAccount.isOfficial(d.post.userId) {
+                                Button("拉黑这个人", systemImage: "hand.raised", role: .destructive) {
+                                    showBlockConfirm = true
+                                }
                             }
                         }
                     } label: {
@@ -815,7 +819,8 @@ struct PostDetailView: View {
     }
 
     private func block() async {
-        guard let uid = detail?.post.userId else { return }
+        guard let uid = detail?.post.userId,
+              !TanzhenOfficialAccount.isOfficial(uid) else { return }
         do {
             try await API.shared.block(userId: uid)
             if let ownerID = session.me?.id {

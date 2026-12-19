@@ -76,7 +76,9 @@ struct PublicProfileView: View {
         ZStack {
             Theme.C.bg.ignoresSafeArea()
 
-            if let lookup, !session.locallyBlockedUserIDs.contains(lookup.profile.id) {
+            // 只认真正拉黑：结束同频的本次隐藏不藏认识卡，
+            // 从聊天页结束返回这里时关系已刷新，可重新邀请。
+            if let lookup, !session.isPersistentlyBlocked(lookup.profile.id) {
                 content(lookup)
             } else if loading {
                 ProgressView()
@@ -126,12 +128,15 @@ struct PublicProfileView: View {
         }
         .toolbar {
             if let lookup, lookup.profile.id != session.me?.id,
-               !session.locallyBlockedUserIDs.contains(lookup.profile.id) {
+               !session.isPersistentlyBlocked(lookup.profile.id) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("举报这个人", systemImage: "flag") { confirmation = .report }
-                        Button("拉黑这个人", systemImage: "hand.raised", role: .destructive) {
-                            confirmation = .block
+                        // 官方账号「慢客厅」不能拉黑：反馈通道不许被关。
+                        if !lookup.profile.isOfficial {
+                            Button("拉黑这个人", systemImage: "hand.raised", role: .destructive) {
+                                confirmation = .block
+                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis")
@@ -165,6 +170,13 @@ struct PublicProfileView: View {
             }
         }
         .task(id: "\(session.me?.id ?? 0):\(publicId)") { await load() }
+        .onChange(of: session.locallyBlockedUserIDs) { _, blockedIDs in
+            // 底层/上层聊天页结束同频或拉黑后，关系状态已变：
+            // 刷新认识卡，不停留在旧的同频按钮上。
+            if let id = lookup?.profile.id, blockedIDs.contains(id) {
+                Task { await load() }
+            }
+        }
     }
 
     private func content(_ lookup: UserLookup) -> some View {
@@ -376,9 +388,12 @@ struct PublicProfileView: View {
                         Label("发信息", systemImage: "message")
                     }
                     .buttonStyle(PrimaryButtonStyle(fullWidth: true))
-                    Button("结束同频") { confirmation = .endCompanionship }
-                        .font(Theme.F.caption)
-                        .foregroundStyle(Theme.C.textMuted)
+                    // 官方账号「慢客厅」不能结束同频（反馈通道）。
+                    if !l.profile.isOfficial {
+                        Button("结束同频") { confirmation = .endCompanionship }
+                            .font(Theme.F.caption)
+                            .foregroundStyle(Theme.C.textMuted)
+                    }
 
                 case .incoming:
                     Text("ta 邀请你成为同频")
@@ -533,14 +548,31 @@ struct PublicProfileView: View {
         case .withdraw:
             await cancelInvitation(id, message: "已撤回邀请")
         case .endCompanionship:
-            await updateRelationship(message: nil) {
-                try await API.shared.removeCompanion(userId: id)
-                // 只清主动结束一方的本机记录，对方手机上的保留；
-                // 重新同频后主动方从零开始。
-                if let ownerID = session.me?.id {
-                    await ConversationClearer.clear(ownerID: ownerID, peerID: id)
-                }
-            }
+            await endCompanionship(id)
+        }
+    }
+
+    /// 结束同频：与聊天页入口同一统一收尾（隐藏会话 + 清
+    /// 记录/草稿/墓碑 + 清快照，底层聊天页收到信号清内存
+    /// 禁用发送），完成后退出认识卡——会话已隐藏，留在本页
+    /// 只会看到被隐藏的空状态。只清主动结束一方，对方保留；
+    /// 重新同频后主动方从零开始。
+    private func endCompanionship(_ id: Int) async {
+        guard !isUpdatingRelationship,
+              let profile = lookup?.profile, !profile.isOfficial else { return }
+        isUpdatingRelationship = true
+        defer { isUpdatingRelationship = false }
+        do {
+            let watermark = try await API.shared.removeCompanion(userId: id)
+            await session.finishEndingCompanionship(
+                peerID: id, publicID: publicId, watermark: watermark
+            )
+            onRelationshipChanged?()
+            dismiss()
+        } catch {
+            await load()
+            onRelationshipChanged?()
+            flash(error.localizedDescription)
         }
     }
 
@@ -578,6 +610,7 @@ struct PublicProfileView: View {
     }
 
     private func block(_ id: Int) async {
+        guard !TanzhenOfficialAccount.isOfficial(id) else { return }
         do {
             try await API.shared.block(userId: id)
             if let ownerID = session.me?.id, let profile = lookup?.profile {
