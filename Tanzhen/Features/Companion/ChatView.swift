@@ -27,6 +27,9 @@ struct ChatView: View {
     @State private var pendingImages: [PendingChatImage] = []
     @State private var imageDraftIdentity = MediaDraftIdentity()
     @State private var pendingVoice: PendingVoiceMessage?
+    /// 语音入队进行中（含录完自动发的那一次）：发送位转圈看它，
+    /// 入队失败后它落下、发送键变回可点的重试，不假转圈。
+    @State private var isSendingPendingVoice = false
     @State private var preparingImages = false
     /// 选图/拍照那一刻定死的图片去向：处理完成时用户可能已退出信纸，
     /// 去向不许跟着当前界面变，焚毁信图片绝不串进普通输入框。
@@ -367,12 +370,10 @@ struct ChatView: View {
                     insertLetterBlock(LetterDraftBlock(voice: voice))
                 } else {
                     pendingVoice = voice
-                    Task {
-                        if await vm.sendVoice(voice) {
-                            pendingVoice = nil
-                            scrollToBottomToken += 1
-                        }
-                    }
+                    // 与 pendingVoice 同步置位：入队 Task 还没跑起来时
+                    // 发送位也已是转圈，不给误点重试留空窗。
+                    isSendingPendingVoice = true
+                    Task { await performPendingVoiceSend(voice) }
                 }
             }
         }
@@ -414,7 +415,7 @@ struct ChatView: View {
             Button("拉黑", role: .destructive) { Task { await block() } }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("拉黑后，你们看不到彼此的公开片刻、不能继续发送消息，已有信息也会被清除。")
+            Text("拉黑后，你们看不到彼此的公开片刻、不能继续发送消息。你的聊天记录将被清除，对方手机上的记录保留。")
         }
         .confirmationDialog(
             "删除这条消息？",
@@ -1245,14 +1246,28 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: Theme.S.sm) {
                 if letterToolbarRevealed {
-                    Text(letterAssistantUsed
+                    // 三元式得到的是 String，Text(String) 不走本地化，
+                    // 必须经 L10n.string，外语界面才不显示中文小字。
+                    Text(L10n.string(letterAssistantUsed
                          ? "读完合上后化作灰烬，双方都不再保留正文；这封草稿已经过 AI 助手润色，改成阅后即焚寄出也撤不回那一步。截图和拍照也防不住。"
-                         : "读完合上后化作灰烬，双方都不再保留正文，AI 助手不参与。截图和拍照防不住，它不是绝对保密。")
+                         : "读完合上后化作灰烬，双方都不再保留正文，AI 助手不参与。截图和拍照防不住，它不是绝对保密。"))
                         .font(Theme.F.tiny)
                         .foregroundStyle(Theme.C.textMuted)
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                // 超长只提示、不截断：寄出置灰的原因当场说清，
+                // 用户删掉一些就能寄，写下的字一个不动。
+                if letterDraftText.count > ChatVM.maximumLength {
+                    Text(
+                        L10n.format("一封信最多 %lld 字", Int64(ChatVM.maximumLength))
+                            + "（\(letterDraftText.count)/\(ChatVM.maximumLength)）"
+                    )
+                    .font(Theme.F.tiny)
+                    .foregroundStyle(Theme.C.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 // 加号、语音、火焰与寄出同一行，键盘上方只占一行。
@@ -1922,6 +1937,21 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
+            // 超长只提示、不截断：发送置灰的原因当场说清，
+            // 输入框里的字原样保留，删掉一些就能发。
+            if draftCharacterCount > ChatVM.maximumLength {
+                HStack(spacing: Theme.S.sm) {
+                    Text(
+                        L10n.format("一条信息最多 %lld 字", Int64(ChatVM.maximumLength))
+                            + "（\(draftCharacterCount)/\(ChatVM.maximumLength)）"
+                    )
+                    .font(Theme.F.tiny)
+                    .foregroundStyle(Theme.C.danger)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             HStack(alignment: .bottom, spacing: Theme.S.sm) {
                 mediaMenu
 
@@ -1941,13 +1971,15 @@ struct ChatView: View {
                     .disabled(pendingVoice != nil)
 
                 // WhatsApp 式：话筒与发送同位切换。无文字无待发图片显示
-                // 话筒，有内容变发送；发送中/语音投递中保持发送位转圈，
-                // 不闪回话筒误触录音。两者同为 44 圆钮，切换不跳动。
+                // 话筒，有内容变发送；图片处理中/超长保持置灰发送，
+                // 发送中保持发送位转圈，都不闪回话筒误触录音。
+                // 两者同为 44 圆钮，切换不跳动。判定见
+                // ChatComposerTrailingButton.resolve。
                 if showSendButton {
                     Button {
                         Task { await sendComposerContent() }
                     } label: {
-                        if composerSending || pendingVoice != nil {
+                        if trailingButton.showsSpinner {
                             ProgressView()
                                 .tint(.white)
                                 .frame(width: 44, height: 44)
@@ -1960,11 +1992,13 @@ struct ChatView: View {
                     .foregroundStyle(.white)
                     .background(canSend ? Theme.C.accentBtn : Color(hex: 0xD58A68))
                     .clipShape(Circle())
-                    .disabled(!canSend || composerSending)
+                    .disabled(!canSend)
                     .accessibilityLabel(L10n.string(
-                        !pendingImages.isEmpty
-                            && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? "发送图片" : "发送信息"
+                        pendingVoice != nil
+                            ? "重新发送语音"
+                            : (!pendingImages.isEmpty
+                                && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? "发送图片" : "发送信息")
                     ))
                     .transition(.scale.combined(with: .opacity))
                 } else {
@@ -2116,7 +2150,7 @@ struct ChatView: View {
                 .font(Theme.F.caption)
                 .foregroundStyle(Theme.C.text)
             Spacer()
-            if !composerSending {
+            if !composerSending && !isSendingPendingVoice {
                 Button {
                     pendingVoice = nil
                 } label: {
@@ -2144,23 +2178,31 @@ struct ChatView: View {
         )
     }
 
-    /// 话筒/发送切换：有文字（含拼音组字中的草稿）或待发图片显示发送；
-    /// 发送中与语音投递中保持发送位，避免闪回话筒。超长/图片处理中
-    /// 仍显示发送（置灰），不让用户误点录音。
+    /// 话筒/发送切换的唯一判定（含图片处理中置灰发送、语音入队
+    /// 失败后可重试不转圈），纯逻辑在 ChatComposerTrailingButton，
+    /// 有单测覆盖各状态组合。
+    private var trailingButton: ChatComposerTrailingButton {
+        ChatComposerTrailingButton.resolve(
+            draft: draft,
+            hasPendingImages: !pendingImages.isEmpty,
+            preparingImages: preparingImages,
+            isSending: composerSending || isSendingPendingVoice,
+            hasPendingVoice: pendingVoice != nil,
+            maximumLength: ChatVM.maximumLength
+        )
+    }
+
     private var showSendButton: Bool {
-        composerSending
-            || pendingVoice != nil
-            || !pendingImages.isEmpty
-            || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        trailingButton != .microphone
     }
 
     private var canSend: Bool {
-        let content = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !conversationCleared
-            && !preparingImages
-            && pendingVoice == nil
-            && content.count <= ChatVM.maximumLength
-            && (!pendingImages.isEmpty || !content.isEmpty)
+        !conversationCleared && trailingButton.isSendEnabled
+    }
+
+    /// 与发送上限同一口径的字数（去首尾空白后），超长提示用。
+    private var draftCharacterCount: Int {
+        draft.trimmingCharacters(in: .whitespacesAndNewlines).count
     }
 
     private var remainingImageSlots: Int {
@@ -2472,6 +2514,14 @@ struct ChatView: View {
             }
             return
         }
+        if let pendingVoice {
+            // 语音入队失败后点发送键重试同一段录音（同一 id 入队，
+            // 不重复成两条）；正在入队时按钮已禁用，这里再兜一层。
+            guard !isSendingPendingVoice else { return }
+            isSendingPendingVoice = true
+            await performPendingVoiceSend(pendingVoice)
+            return
+        }
         if !pendingImages.isEmpty {
             await sendPendingImages()
             return
@@ -2480,6 +2530,19 @@ struct ChatView: View {
         if await vm.send(draft), session.me?.id == sendingOwnerID {
             draft = ""
             // 直来直往聊天：发完保留键盘、滚到最下面最新消息。
+            scrollToBottomToken += 1
+        }
+    }
+
+    /// 语音入队（录完自动发与失败重试共用）：调用方先同步置
+    /// isSendingPendingVoice，这里负责落下。入队成功才清待发语音；
+    /// 失败保留录音与发送键重试入口，错误走 vm.sendError 显示。
+    private func performPendingVoiceSend(_ voice: PendingVoiceMessage) async {
+        defer { isSendingPendingVoice = false }
+        if await vm.sendVoice(voice) {
+            if pendingVoice?.id == voice.id {
+                pendingVoice = nil
+            }
             scrollToBottomToken += 1
         }
     }
@@ -3302,6 +3365,53 @@ struct PendingVoiceMessage: Identifiable {
     let durationMs: Int
 }
 
+/// 输入框右侧话筒/发送的纯判定，与界面状态解耦以便单测：
+/// - 无文字、无待发图片/语音、不在处理/发送中：话筒；
+/// - 图片处理中（哪怕输入框还空着）：置灰发送，防误触录音让
+///   语音抢在图片前面发出；处理完再按文字/待发图片状态切换；
+/// - 超长：置灰发送（提示另行显示，不截断输入）；
+/// - 发送/语音入队中：发送位转圈且禁用；
+/// - 语音入队失败后待发语音还在、已不在发送中：发送键恢复
+///   可点重试，不假转圈。
+enum ChatComposerTrailingButton: Equatable {
+    case microphone
+    case send(isEnabled: Bool, showsSpinner: Bool)
+
+    var isSendEnabled: Bool {
+        if case .send(let isEnabled, _) = self { return isEnabled }
+        return false
+    }
+
+    var showsSpinner: Bool {
+        if case .send(_, let showsSpinner) = self { return showsSpinner }
+        return false
+    }
+
+    static func resolve(
+        draft: String,
+        hasPendingImages: Bool,
+        preparingImages: Bool,
+        isSending: Bool,
+        hasPendingVoice: Bool,
+        maximumLength: Int
+    ) -> ChatComposerTrailingButton {
+        let content = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSending || hasPendingVoice || preparingImages
+            || hasPendingImages || !content.isEmpty
+        else { return .microphone }
+        if isSending {
+            return .send(isEnabled: false, showsSpinner: true)
+        }
+        if hasPendingVoice {
+            return .send(isEnabled: !preparingImages, showsSpinner: false)
+        }
+        let isEnabled = !preparingImages
+            && content.count <= maximumLength
+            && (hasPendingImages || !content.isEmpty)
+        return .send(isEnabled: isEnabled, showsSpinner: false)
+    }
+}
+
 private struct ChatFullScreenImage: Identifiable {
     let id = UUID()
     let image: UIImage
@@ -3357,7 +3467,6 @@ final class ChatVM: ObservableObject {
         conversationCleared = true
         loadGeneration += 1
         messages = []
-        peerGentleStatus = nil
         error = nil
         sendError = nil
         isLoading = false
@@ -3519,7 +3628,10 @@ final class ChatVM: ObservableObject {
     }
 
     func sendVoice(_ voice: PendingVoiceMessage) async -> Bool {
-        guard let ownerID else { return false }
+        guard let ownerID else {
+            sendError = L10n.string("账号状态已变化，请重新打开会话再发送")
+            return false
+        }
         let attachment = ChatVoiceAttachment(id: voice.id.uuidString.lowercased(), durationMs: voice.durationMs)
         let queued = ChatMessage(
             id: voice.id.uuidString.lowercased(),

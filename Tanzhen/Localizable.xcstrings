@@ -26020,6 +26020,28 @@
         }
       }
     },
+    "拉黑后，你们看不到彼此的公开片刻、不能继续发送消息。你的聊天记录将被清除，对方手机上的记录保留。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After blocking, neither of you can see the other's public Moments or send messages. Your chat history will be cleared; the history on the other person's phone stays."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブロックすると、お互いの公開されたひとときが見えなくなり、メッセージも送れなくなります。あなたのチャット履歴は削除されますが、相手の端末の履歴は残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "차단하면 서로의 공개된 순간을 볼 수 없고 메시지도 보낼 수 없게 됩니다. 내 채팅 기록은 삭제되지만 상대방 휴대폰의 기록은 그대로 남습니다."
+          }
+        }
+      }
+    },
     "结束同频会删除这段信息。": {
       "extractionState": "manual",
       "localizations": {
@@ -26062,6 +26084,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "메시지 보내기"
+          }
+        }
+      }
+    },
+    "重新发送语音": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resend voice message"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声メッセージを再送信"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "음성 메시지 다시 보내기"
+          }
+        }
+      }
+    },
+    "账号状态已变化，请重新打开会话再发送": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your account state has changed. Please reopen the conversation and send again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウントの状態が変わりました。会話を開き直してからもう一度送信してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "계정 상태가 변경되었습니다. 대화를 다시 열고 다시 보내 주세요."
           }
         }
       }

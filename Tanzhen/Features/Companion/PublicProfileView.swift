@@ -35,7 +35,7 @@ struct PublicProfileView: View {
         var detail: String? {
             switch self {
             case .report: L10n.string("举报是匿名的。我们会人工查看 ta 的认识卡和公开资料。")
-            case .block: L10n.string("拉黑后，你们看不到彼此的公开片刻，也不能继续发送消息。")
+            case .block: L10n.string("拉黑后，你们看不到彼此的公开片刻、不能继续发送消息。你的聊天记录将被清除，对方手机上的记录保留。")
             case .withdraw: nil
             case .endCompanionship: L10n.string("你的聊天记录将被清除，对方手机上的记录保留。")
             }
