@@ -339,6 +339,83 @@ final class TanzhenLinkTests: XCTestCase {
         XCTAssertEqual(ImageInsertDestination.resolve(captured: nil, composerVisibleNow: false), .chat)
     }
 
+    func testComposerTrailingButtonStates() {
+        func resolve(
+            draft: String = "",
+            hasPendingImages: Bool = false,
+            preparingImages: Bool = false,
+            isSending: Bool = false,
+            hasPendingVoice: Bool = false
+        ) -> ChatComposerTrailingButton {
+            ChatComposerTrailingButton.resolve(
+                draft: draft,
+                hasPendingImages: hasPendingImages,
+                preparingImages: preparingImages,
+                isSending: isSending,
+                hasPendingVoice: hasPendingVoice,
+                maximumLength: ChatVM.maximumLength
+            )
+        }
+
+        // 空输入框、无待发内容：话筒；纯空白同样是话筒。
+        XCTAssertEqual(resolve(), .microphone)
+        XCTAssertEqual(resolve(draft: "  \n "), .microphone)
+        // 有文字（含组字中的草稿，只要已同步进 draft）或待发图片：发送可点。
+        XCTAssertEqual(resolve(draft: "你"), .send(isEnabled: true, showsSpinner: false))
+        XCTAssertEqual(resolve(hasPendingImages: true), .send(isEnabled: true, showsSpinner: false))
+
+        // 必修回归：空输入框选图处理中必须是置灰发送而非话筒，
+        // 防误触录音让语音抢在图片前面发出。
+        XCTAssertEqual(
+            resolve(preparingImages: true),
+            .send(isEnabled: false, showsSpinner: false)
+        )
+        // 处理中已有文字/待发图片同样置灰，不可抢发。
+        XCTAssertEqual(
+            resolve(draft: "好", preparingImages: true),
+            .send(isEnabled: false, showsSpinner: false)
+        )
+        XCTAssertEqual(
+            resolve(hasPendingImages: true, preparingImages: true),
+            .send(isEnabled: false, showsSpinner: false)
+        )
+        // 处理完按状态切换：图片进托盘后发送可点；图片没读出来
+        // 且输入框仍空时回到话筒。
+        XCTAssertEqual(resolve(hasPendingImages: true), .send(isEnabled: true, showsSpinner: false))
+        XCTAssertEqual(resolve(), .microphone)
+
+        // 超长置灰发送（提示另行显示、不截断）；正好上限可发。
+        XCTAssertEqual(
+            resolve(draft: String(repeating: "字", count: ChatVM.maximumLength + 1)),
+            .send(isEnabled: false, showsSpinner: false)
+        )
+        XCTAssertEqual(
+            resolve(draft: String(repeating: "字", count: ChatVM.maximumLength)),
+            .send(isEnabled: true, showsSpinner: false)
+        )
+        // 图文超长同样置灰。
+        XCTAssertEqual(
+            resolve(
+                draft: String(repeating: "字", count: ChatVM.maximumLength + 1),
+                hasPendingImages: true
+            ),
+            .send(isEnabled: false, showsSpinner: false)
+        )
+
+        // 发送/语音入队中：发送位转圈且禁用，不闪回话筒。
+        XCTAssertEqual(resolve(isSending: true), .send(isEnabled: false, showsSpinner: true))
+        XCTAssertEqual(
+            resolve(isSending: true, hasPendingVoice: true),
+            .send(isEnabled: false, showsSpinner: true)
+        )
+        // 语音入队失败后待发语音还在、已不在发送中：发送键恢复
+        // 可点重试，不假转圈。
+        XCTAssertEqual(
+            resolve(hasPendingVoice: true),
+            .send(isEnabled: true, showsSpinner: false)
+        )
+    }
+
     func testPushRegistrationDecision() {
         // 已开启、已登录、未登记过：登记。
         XCTAssertTrue(PushRegistrationDecision.shouldRegister(

@@ -184,7 +184,7 @@ struct PostDetailView: View {
             Button("拉黑", role: .destructive) { Task { await block() } }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("拉黑后，你们看不到彼此的公开片刻，也不能继续发送消息。")
+            Text("拉黑后，你们看不到彼此的公开片刻、不能继续发送消息。你的聊天记录将被清除，对方手机上的记录保留。")
         }
         .task(id: "\(session.me?.id ?? 0):\(postId)") {
             let loaded = await load()
