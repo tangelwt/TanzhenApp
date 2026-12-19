@@ -634,7 +634,7 @@ actor ChatLocalStore {
         watermark: ConversationClearWatermark? = nil
     ) -> [String] {
         let stored = (try? messages(ownerID: ownerID, peerID: peerID)) ?? []
-        let attachmentIDs = stored.flatMap { attachmentIDs(of: $0).map(\.id) }
+        let clearedAttachmentIDs = stored.flatMap { attachmentIDs(of: $0).map(\.id) }
         var cleared = tombstonesByPeer(ownerID: ownerID)
         let previous = cleared[String(peerID)]
         // 已存消息里只有服务端确认过的时间可信；待投递消息的
@@ -676,7 +676,7 @@ actor ChatLocalStore {
             options: [.atomic, .completeFileProtectionUnlessOpen]
         )
         try? FileManager.default.removeItem(at: conversationURL(ownerID: ownerID, peerID: peerID))
-        return attachmentIDs
+        return clearedAttachmentIDs
     }
 
     func isCleared(_ message: ChatMessage, ownerID: Int, peerID: Int) -> Bool {
