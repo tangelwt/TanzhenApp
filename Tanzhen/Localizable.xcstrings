@@ -22782,25 +22782,25 @@
         }
       }
     },
-    "打开阅后即焚寄出的信，对方读完合上后，双方手机上的正文都会化作灰烬占位，服务器中转副本同步清除。它防不住截图和拍照，不是绝对保密；已经过 AI 助手润色的草稿，勾选焚毁也撤不回润色那一步，寄出前会有小字提醒。": {
+    "打开阅后即焚寄出的信，对方读完合上后，双方手机上的正文都会化作灰烬占位，服务器中转副本同步清除。它防不住截图和拍照，不是绝对保密；已经过 AI 助手润色的草稿，改成阅后即焚寄出也撤不回润色那一步，寄出前会有小字提醒。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For a letter sent with burn after reading on, once the other person reads it and closes it, the text on both phones becomes an ash placeholder, and the relay copy on the server is cleared at the same time. It can't prevent screenshots or photos, so it isn't absolute secrecy. If a draft has already been polished by the AI assistant, choosing to burn it can't undo that polishing step; a small note will remind you before you send it."
+            "value": "For a letter sent with burn after reading on, once the other person reads it and closes it, the text on both phones becomes an ash placeholder, and the relay copy on the server is cleared at the same time. It can't prevent screenshots or photos, so it isn't absolute secrecy. If a draft has already been polished by the AI assistant, sending it as burn-after-reading can't undo that polishing step; a small note will remind you before you send it."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "読んだら燃える手紙をオンにして送った手紙は、相手が読み終えて閉じると、双方のスマートフォンの本文が灰の表示に変わり、サーバーの中継コピーも同時に消去されます。スクリーンショットや写真撮影は防げないため、完全な秘密ではありません。すでにAIアシスタントで整えた下書きは、燃やす設定にしてもその工程を取り消すことはできません。送る前に小さな文字でお知らせします。"
+            "value": "読んだら燃える手紙をオンにして送った手紙は、相手が読み終えて閉じると、双方のスマートフォンの本文が灰の表示に変わり、サーバーの中継コピーも同時に消去されます。スクリーンショットや写真撮影は防げないため、完全な秘密ではありません。すでにAIアシスタントで整えた下書きは、読んだら消える手紙として送ってもその工程を取り消すことはできません。送る前に小さな文字でお知らせします。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "읽고 나면 타는 편지를 켜서 보낸 편지는 상대가 읽고 닫으면 두 휴대전화의 본문이 재 자리 표시로 바뀌고, 서버의 중계 사본도 함께 지워집니다. 화면 캡처와 사진 촬영은 막을 수 없어 완전한 비밀은 아닙니다. 이미 AI 도우미로 다듬은 초안은 태우기를 선택해도 그 다듬는 과정을 되돌릴 수 없습니다. 보내기 전에 작은 글씨로 알려 드립니다."
+            "value": "읽고 나면 타는 편지를 켜서 보낸 편지는 상대가 읽고 닫으면 두 휴대전화의 본문이 재 자리 표시로 바뀌고, 서버의 중계 사본도 함께 지워집니다. 화면 캡처와 사진 촬영은 막을 수 없어 완전한 비밀은 아닙니다. 이미 AI 도우미로 다듬은 초안은 읽으면 사라지는 편지로 보내도 그 다듬는 과정을 되돌릴 수 없습니다. 보내기 전에 작은 글씨로 알려 드립니다."
           }
         }
       }
@@ -24254,25 +24254,25 @@
         }
       }
     },
-    "读完合上后化作灰烬，双方都不再保留正文；这封草稿已经过 AI 助手润色，勾选焚毁撤不回那一步。截图和拍照也防不住。": {
+    "读完合上后化作灰烬，双方都不再保留正文；这封草稿已经过 AI 助手润色，改成阅后即焚寄出也撤不回那一步。截图和拍照也防不住。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Once read and closed, it turns to ash and neither of you keeps the text. This draft has already been polished by the AI assistant, and choosing to burn it can't undo that step. It can't prevent screenshots or photos either."
+            "value": "Once read and closed, it turns to ash and neither of you keeps the text. This draft has already been polished by the AI assistant, and sending it as burn-after-reading can't undo that step. It can't prevent screenshots or photos either."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "読み終えて閉じると灰になり、どちらにも本文は残りません。この下書きはすでにAIアシスタントで整えられており、燃やす設定にしてもその工程は取り消せません。スクリーンショットや写真撮影も防げません。"
+            "value": "読み終えて閉じると灰になり、どちらにも本文は残りません。この下書きはすでにAIアシスタントで整えられており、読んだら消える手紙として送ってもその工程は取り消せません。スクリーンショットや写真撮影も防げません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "읽고 닫으면 재가 되며, 두 사람 모두 본문을 남기지 않습니다. 이 초안은 이미 AI 도우미로 다듬어졌으며, 태우기를 선택해도 그 과정을 되돌릴 수 없습니다. 화면 캡처와 사진 촬영도 막을 수 없습니다."
+            "value": "읽고 닫으면 재가 되며, 두 사람 모두 본문을 남기지 않습니다. 이 초안은 이미 AI 도우미로 다듬어졌으며, 읽으면 사라지는 편지로 보내도 그 과정을 되돌릴 수 없습니다. 화면 캡처와 사진 촬영도 막을 수 없습니다."
           }
         }
       }
@@ -26451,29 +26451,6 @@
         }
       }
     },
-    "写一封长信": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Write a long letter"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "長い手紙を書く"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "긴 편지 쓰기"
-          }
-        }
-      }
-    },
     "阅后即焚的信": {
       "extractionState": "manual",
       "localizations": {
@@ -26497,25 +26474,25 @@
         }
       }
     },
-    "添加图片或写长信": {
+    "添加图片或写阅后即焚的信": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add a photo or write a long letter"
+            "value": "Add a photo or write a burn-after-reading letter"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "画像を追加するか、長い手紙を書く"
+            "value": "画像を追加するか、読んだら消える手紙を書く"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "사진을 추가하거나 긴 편지 쓰기"
+            "value": "사진을 추가하거나 읽으면 사라지는 편지 쓰기"
           }
         }
       }
@@ -26543,25 +26520,25 @@
         }
       }
     },
-    "「同频」是你的联系人。认真回应过彼此，或扫码、输探真 ID 发出邀请，对方同意后才成为同频，并打开一对一信息。信息可以直接发短句、图片和语音，想写长的也可以写一封长信；没有在线、没有已读回执、没有催回复，想好再回就好。": {
+    "「同频」是你的联系人。认真回应过彼此，或扫码、输探真 ID 发出邀请，对方同意后才成为同频，并打开一对一信息。信息可以直接发短句、图片和语音，也可以写一封阅后即焚的信；没有在线、没有已读回执、没有催回复，想好再回就好。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "“Same wavelength” connections are your contacts. You become connected only after thoughtfully responding to each other, or after an invitation by QR code or TalkZen ID is accepted, and then one-to-one messaging opens. You can send short messages, photos and voice notes directly, or write a long letter when you have more to say. There is no online status, no read receipts, and no urging you to reply. Take your time and reply when you are ready."
+            "value": "“Same wavelength” connections are your contacts. You become connected only after thoughtfully responding to each other, or after an invitation by QR code or TalkZen ID is accepted, and then one-to-one messaging opens. You can send short messages, photos and voice notes directly, or write a burn-after-reading letter. There is no online status, no read receipts, and no urging you to reply. Take your time and reply when you are ready."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「同じ波長」はあなたの連絡先です。互いに丁寧に返し合った人、またはQRコードやTalkZen IDで招待し、相手が同意した人だけが同じ波長になり、一対一のメッセージが開きます。短い文や画像、音声をそのまま送ることも、長い手紙を書くこともできます。オンライン表示も既読表示も、返信の催促もありません。考えてから返せば大丈夫です。"
+            "value": "「同じ波長」はあなたの連絡先です。互いに丁寧に返し合った人、またはQRコードやTalkZen IDで招待し、相手が同意した人だけが同じ波長になり、一対一のメッセージが開きます。短い文や画像、音声をそのまま送ることも、読んだら消える手紙を書くこともできます。オンライン表示も既読表示も、返信の催促もありません。考えてから返せば大丈夫です。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "「같은 결」은 당신의 연락처입니다. 서로 진심으로 답을 주고받았거나, QR 코드나 TalkZen ID로 초대해 상대가 동의한 뒤에야 같은 결이 되고 일대일 메시지가 열립니다. 짧은 문장이나 사진, 음성을 바로 보낼 수도 있고, 긴 편지를 쓸 수도 있어요. 접속 표시도 읽음 표시도, 답을 재촉하는 일도 없습니다. 생각한 뒤에 답하면 됩니다."
+            "value": "「같은 결」은 당신의 연락처입니다. 서로 진심으로 답을 주고받았거나, QR 코드나 TalkZen ID로 초대해 상대가 동의한 뒤에야 같은 결이 되고 일대일 메시지가 열립니다. 짧은 문장이나 사진, 음성을 바로 보낼 수도 있고, 읽으면 사라지는 편지를 쓸 수도 있어요. 접속 표시도 읽음 표시도, 답을 재촉하는 일도 없습니다. 생각한 뒤에 답하면 됩니다."
           }
         }
       }
@@ -26635,48 +26612,48 @@
         }
       }
     },
-    "信息像聊天：底部输入框直接发短句，也可以发图片和语音。想写长的，点输入框旁的加号选「写一封长信」，整幅信纸，写完点「寄出这封信」，信里可以插图片和语音。底栏的星星是「帮我想想」AI 助手，帮你润色或想开口——用不用完全由你，首次使用会先征得同意，之后也能撤回。": {
+    "信息像聊天：底部输入框直接发短句，也可以发图片和语音。底栏的星星是「帮我想想」AI 助手，帮你润色或想开口——用不用完全由你，首次使用会先征得同意，之后也能撤回。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Messages work like a chat: send short lines from the box at the bottom, or photos and voice notes. For something longer, tap the plus beside the box and choose “Write a long letter” — a full sheet of letter paper; tap “Send this letter” when you're done. Letters can include photos and voice notes. The star is the “Help me think” AI assistant for polishing or finding an opening line — entirely up to you, with consent asked first and revocable anytime."
+            "value": "Messages work like a chat: send short lines from the box at the bottom, or photos and voice notes. The star is the “Help me think” AI assistant for polishing or finding an opening line — entirely up to you, with consent asked first and revocable anytime."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "メッセージはチャットのように使えます。下の入力欄から短い文を送ったり、画像や音声を送ったりできます。長く書きたいときは、入力欄の横のプラスから「長い手紙を書く」を選んでください。一枚の便箋に書き、終わったら「この手紙を送る」をタップします。手紙には画像や音声も入れられます。星マークは「考えを手伝って」AIアシスタントで、推敲や最初の一言を手伝います。使うかどうかは自由で、最初に同意を確認し、いつでも撤回できます。"
+            "value": "メッセージはチャットのように使えます。下の入力欄から短い文を送ったり、画像や音声を送ったりできます。星マークは「考えを手伝って」AIアシスタントで、推敲や最初の一言を手伝います。使うかどうかは自由で、最初に同意を確認し、いつでも撤回できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "메시지는 채팅처럼 사용할 수 있어요. 아래 입력창에서 짧은 문장을 바로 보내거나 사진과 음성을 보낼 수 있습니다. 길게 쓰고 싶다면 입력창 옆의 더하기를 눌러 '긴 편지 쓰기'를 선택하세요. 한 장의 편지지에 쓰고, 다 쓰면 '이 편지 보내기'를 누르면 됩니다. 편지에는 사진과 음성도 넣을 수 있어요. 별표는 '생각 도와줘' AI 도우미로, 다듬기나 첫마디를 도와줍니다. 사용할지는 전적으로 당신의 선택이며, 처음에 동의를 묻고 언제든 철회할 수 있어요."
+            "value": "메시지는 채팅처럼 사용할 수 있어요. 아래 입력창에서 짧은 문장을 바로 보내거나 사진과 음성을 보낼 수 있습니다. 별표는 '생각 도와줘' AI 도우미로, 다듬기나 첫마디를 도와줍니다. 사용할지는 전적으로 당신의 선택이며, 처음에 동의를 묻고 언제든 철회할 수 있어요."
           }
         }
       }
     },
-    "加号里还有「阅后即焚的信」：对方读完合上，这封信就化作灰烬，双方都不再保留正文。截图和拍照防不住，它不是绝对保密，请只写你愿意被这样留下的内容。": {
+    "加号里有「阅后即焚的信」：整幅信纸，信里可以插图片和语音，写完点「寄出这封信」。对方读完合上，这封信就化作灰烬，双方都不再保留正文。截图和拍照防不住，它不是绝对保密，请只写你愿意被这样留下的内容。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The plus menu also has a “burn-after-reading letter”: once the other person reads and closes it, the letter turns to ash and neither side keeps the text. Screenshots and photos can't be prevented, so it isn't absolute secrecy — only write what you're comfortable leaving this way."
+            "value": "The plus menu has a “burn-after-reading letter”: a full sheet of letter paper that can include photos and voice notes; tap “Send this letter” when you're done. Once the other person reads and closes it, the letter turns to ash and neither side keeps the text. Screenshots and photos can't be prevented, so it isn't absolute secrecy — only write what you're comfortable leaving this way."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "プラスメニューには「読んだら消える手紙」もあります。相手が読んで閉じると手紙は灰になり、どちらにも本文は残りません。スクリーンショットや撮影は防げないので、絶対の秘密ではありません。この形で残してよいことだけを書いてください。"
+            "value": "プラスメニューには「読んだら消える手紙」があります。一枚の便箋に書き、画像や音声も入れられます。書き終わったら「この手紙を送る」をタップしてください。相手が読んで閉じると手紙は灰になり、どちらにも本文は残りません。スクリーンショットや撮影は防げないので、絶対の秘密ではありません。この形で残してよいことだけを書いてください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "더하기 메뉴에는 '읽으면 사라지는 편지'도 있어요. 상대가 읽고 닫으면 편지는 재가 되고, 양쪽 모두 본문이 남지 않습니다. 스크린샷과 촬영은 막을 수 없어 절대적인 비밀은 아니니, 이런 방식으로 남겨도 괜찮은 내용만 써 주세요."
+            "value": "더하기 메뉴에는 '읽으면 사라지는 편지'가 있어요. 한 장의 편지지에 쓰고 사진과 음성도 넣을 수 있어요. 다 쓰면 '이 편지 보내기'를 누르세요. 상대가 읽고 닫으면 편지는 재가 되고, 양쪽 모두 본문이 남지 않습니다. 스크린샷과 촬영은 막을 수 없어 절대적인 비밀은 아니니, 이런 방식으로 남겨도 괜찮은 내용만 써 주세요."
           }
         }
       }

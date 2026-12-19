@@ -309,43 +309,18 @@ final class TanzhenLinkTests: XCTestCase {
         XCTAssertEqual(UnreadCounter.badgeTotal(pendingInvites: 0, unreadByPeer: [7: 3]), 3)
     }
 
-    func testLegacyLetterDraftWithoutBurnFlagRestoresAsBurn() throws {
-        // 旧格式草稿没有 burnAfterRead：保守按阅后即焚恢复，
-        // 绝不默认当普通长信发送。
-        let legacy = #"{"segments":[{"blockID":"x","kind":"text","text":"秘密"}],"updatedAt":1}"#
-        let draft = try JSONDecoder().decode(LetterDraft.self, from: Data(legacy.utf8))
-        XCTAssertTrue(draft.burnAfterRead)
-        XCTAssertFalse(draft.assistantUsed)
-        // 新格式明确 false 时保持普通长信。
-        let normal = #"{"segments":[{"blockID":"x","kind":"text","text":"你好"}],"burnAfterRead":false,"assistantUsed":false,"updatedAt":1}"#
-        let decoded = try JSONDecoder().decode(LetterDraft.self, from: Data(normal.utf8))
-        XCTAssertFalse(decoded.burnAfterRead)
-    }
-
-    func testLetterEntryIntentSymmetry() {
-        // 已有普通草稿点「阅后即焚的信」：必须升级为焚毁。
-        XCTAssertEqual(
-            LetterEntryIntent.resolve(entryBurn: true, hasContent: true, currentBurn: false),
-            LetterEntryIntent.Resolution(burnAfterRead: true, draftBurnIntent: true)
-        )
-        // 已有焚毁草稿点「写一封长信」：不得降级。
-        XCTAssertEqual(
-            LetterEntryIntent.resolve(entryBurn: false, hasContent: true, currentBurn: true),
-            LetterEntryIntent.Resolution(burnAfterRead: true, draftBurnIntent: true)
-        )
-        // 已有普通草稿点长信入口：保持普通。
-        XCTAssertEqual(
-            LetterEntryIntent.resolve(entryBurn: false, hasContent: true, currentBurn: false),
-            LetterEntryIntent.Resolution(burnAfterRead: false, draftBurnIntent: false)
-        )
-        // 已有焚毁草稿点焚毁入口：保持焚毁。
-        XCTAssertEqual(
-            LetterEntryIntent.resolve(entryBurn: true, hasContent: true, currentBurn: true),
-            LetterEntryIntent.Resolution(burnAfterRead: true, draftBurnIntent: true)
-        )
-        // 空信纸按入口定。
-        XCTAssertTrue(LetterEntryIntent.resolve(entryBurn: true, hasContent: false, currentBurn: false).burnAfterRead)
-        XCTAssertFalse(LetterEntryIntent.resolve(entryBurn: false, hasContent: false, currentBurn: true).burnAfterRead)
+    func testLetterDraftAlwaysRestoresAsBurn() throws {
+        // 信纸只写阅后即焚：无标记旧格式、明确普通长信、焚毁草稿，
+        // 恢复一律转焚毁，内容保留、绝不误发普通信。
+        for json in [
+            #"{"segments":[{"blockID":"x","kind":"text","text":"秘密"}],"updatedAt":1}"#,
+            #"{"segments":[{"blockID":"x","kind":"text","text":"你好"}],"burnAfterRead":false,"assistantUsed":false,"updatedAt":1}"#,
+            #"{"segments":[{"blockID":"x","kind":"text","text":"焚毁"}],"burnAfterRead":true,"assistantUsed":true,"updatedAt":1}"#,
+        ] {
+            let draft = try JSONDecoder().decode(LetterDraft.self, from: Data(json.utf8))
+            XCTAssertTrue(draft.burnAfterRead)
+            XCTAssertTrue(draft.hasContent)
+        }
     }
 
     func testImageInsertDestinationCapturedAtSelection() {

@@ -474,9 +474,10 @@ struct LetterDraft: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         segments = try container.decode([LetterDraftSegment].self, forKey: .segments)
-        // 旧格式草稿没有焚毁标记：无从判断原意时保守按阅后即焚恢复，
-        // 绝不默认当普通长信发送；用户在信纸上能看见火焰并可手动关掉。
-        burnAfterRead = try container.decodeIfPresent(Bool.self, forKey: .burnAfterRead) ?? true
+        // 信纸只写阅后即焚：无论旧草稿标记为何（含普通长信草稿
+        // 与无标记旧格式），恢复一律转焚毁，内容保留、绝不误发普通信。
+        _ = try container.decodeIfPresent(Bool.self, forKey: .burnAfterRead)
+        burnAfterRead = true
         assistantUsed = try container.decodeIfPresent(Bool.self, forKey: .assistantUsed) ?? false
         updatedAt = try container.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
     }
@@ -487,28 +488,6 @@ struct LetterDraft: Codable, Equatable {
             segment.kind != .text
                 || !(segment.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-    }
-}
-
-/// 信纸入口与草稿焚毁标记的对称规则：
-/// 点「阅后即焚的信」必须明确升级为焚毁（哪怕信纸上是已有普通草稿）；
-/// 点「写一封长信」不得把已有焚毁草稿降级，普通草稿保持普通；
-/// 信纸为空时按入口定。用户在信纸上亲手切换火焰后以手动为准，
-/// 不走这里。
-enum LetterEntryIntent {
-    struct Resolution: Equatable {
-        var burnAfterRead: Bool
-        var draftBurnIntent: Bool
-    }
-
-    static func resolve(entryBurn: Bool, hasContent: Bool, currentBurn: Bool) -> Resolution {
-        if entryBurn {
-            return Resolution(burnAfterRead: true, draftBurnIntent: true)
-        }
-        if hasContent {
-            return Resolution(burnAfterRead: currentBurn, draftBurnIntent: currentBurn)
-        }
-        return Resolution(burnAfterRead: false, draftBurnIntent: false)
     }
 }
 
