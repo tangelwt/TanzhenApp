@@ -801,11 +801,6 @@ struct ChatView: View {
                 .font(.system(size: 14, weight: .light))
                 .foregroundStyle(Theme.C.textDecorative)
             VStack(alignment: .leading, spacing: 1) {
-                if !isMine {
-                    Text(profile.displayName)
-                        .font(Theme.F.tiny)
-                        .foregroundStyle(Theme.C.textMuted)
-                }
                 Text(message.burnPlaceholder == .sent
                      ? L10n.format("一封阅后即焚的信已经寄给 %@", profile.displayName)
                      : "一封信已经化作灰烬")
@@ -822,7 +817,8 @@ struct ChatView: View {
                 .font(Theme.F.tiny)
                 .foregroundStyle(Theme.C.textMuted)
         }
-        .padding(.horizontal, isMine ? Theme.S.md : 0)
+        .padding(.leading, isMine ? Theme.S.md : -12)
+        .padding(.trailing, isMine ? Theme.S.md : 0)
         .padding(.vertical, Theme.S.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
@@ -1592,7 +1588,7 @@ struct ChatView: View {
     // MARK: - 气泡聊天呈现（默认形态）
 
     /// 对方头像统一入口：点进认识卡。44×44 点击区，头像贴左上，
-    /// 与消息行顶对齐时头像顶部和名字/气泡顶部齐平（微信式）。
+    /// 头像顶部与气泡顶部齐平；消息行左移后头像靠左、与气泡小间距。
     /// 独立 Button + navigationDestination（List 行里 NavigationLink
     /// 会带披露箭头），不触发气泡长按菜单，也不打开图片查看器。
     private func peerAvatarLink(size: CGFloat) -> some View {
@@ -1617,12 +1613,9 @@ struct ChatView: View {
             // 收到的阅后即焚信在聊天流里只露密封卡，正文不进列表；
             // 轻点打开阅读页，读完合上才焚毁。长按只有「不打开，
             // 直接焚毁」——不可复制/转发/分享/举报（见 sealedBurnLetterCard）。
-            HStack(alignment: .top, spacing: Theme.S.sm) {
+            HStack(alignment: .top, spacing: 0) {
                 peerAvatarLink(size: 36)
                 VStack(alignment: .leading, spacing: Theme.S.xs) {
-                    Text(profile.displayName)
-                        .font(Theme.F.tiny)
-                        .foregroundStyle(Theme.C.textMuted)
                     sealedBurnLetterCard(message)
                         .padding(.horizontal, Theme.S.md)
                         .background(Theme.C.chatIncoming)
@@ -1634,10 +1627,12 @@ struct ChatView: View {
                 }
                 Spacer(minLength: Theme.S.xxl)
             }
+            .padding(.leading, -12)
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            // 顶对齐：头像顶部与名字/气泡顶部齐平，不随气泡高度沉底。
-            HStack(alignment: .top, spacing: Theme.S.sm) {
+            // 预览版布局：不显示名字行，头像靠左、顶部与气泡顶部齐平，
+            // 头像 36 + 44 点击区右余 8 = 头像与气泡间距 8；气泡形状不变。
+            HStack(alignment: .top, spacing: isMine ? Theme.S.sm : 0) {
             if isMine {
                 Spacer(minLength: Theme.S.xxl)
             } else {
@@ -1645,12 +1640,6 @@ struct ChatView: View {
             }
 
             VStack(alignment: isMine ? .trailing : .leading, spacing: Theme.S.xs) {
-                if !isMine {
-                    Text(profile.displayName)
-                        .font(Theme.F.tiny)
-                        .foregroundStyle(Theme.C.textMuted)
-                }
-
                 HStack(alignment: .center, spacing: Theme.S.xs) {
                     if isMine {
                         deliveryControl(for: message)
@@ -1693,6 +1682,7 @@ struct ChatView: View {
                 Spacer(minLength: 0)
             }
         }
+        .padding(.leading, isMine ? 0 : -12)
         .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
         }
     }
