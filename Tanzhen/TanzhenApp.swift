@@ -188,7 +188,7 @@ final class Session: ObservableObject {
         publishBlockedUsers()
     }
 
-''    /// 是否被真正拉黑（持久化名单）。结束同频的本次运行隐藏
+    /// 是否被真正拉黑（持久化名单）。结束同频的本次运行隐藏
     /// 不算拉黑：认识卡仍可看、关系刷新后可重新邀请，只是
     /// 会话与列表先藏起来。认识卡显隐只认这个口径。
     func isPersistentlyBlocked(_ userID: Int) -> Bool {
