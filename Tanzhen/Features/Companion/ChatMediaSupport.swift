@@ -823,17 +823,23 @@ struct ClearedConversationTombstone: Codable, Equatable {
             return
         }
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        serverWatermarkMs = try container.decodeIfPresent(
+        let serverWatermarkMs = try container.decodeIfPresent(
             Double.self, forKey: .serverWatermarkMs
         )
-        maxNumericMessageID = try container.decodeIfPresent(
+        let maxNumericMessageID = try container.decodeIfPresent(
             Int64.self, forKey: .maxNumericMessageID
         )
-        messageIDs = try container.decodeIfPresent(
+        let messageIDs = try container.decodeIfPresent(
             [String].self, forKey: .messageIDs
         ) ?? []
-        legacyClearedAtMs = try container.decodeIfPresent(
+        let legacyClearedAtMs = try container.decodeIfPresent(
             Double.self, forKey: .legacyClearedAtMs
+        )
+        self.init(
+            serverWatermarkMs: serverWatermarkMs,
+            maxNumericMessageID: maxNumericMessageID,
+            messageIDs: messageIDs,
+            legacyClearedAtMs: legacyClearedAtMs
         )
     }
 
