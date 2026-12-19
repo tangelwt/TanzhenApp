@@ -1931,50 +1931,48 @@ struct ChatView: View {
                     )
                     .disabled(pendingVoice != nil)
 
-                Button {
-                    composerFocused = false
-                    showAssistant = true
-                } label: {
-                    composerIcon("sparkles")
-                }
-                .buttonStyle(.plain)
-                .disabled(composerSending || pendingVoice != nil)
-                .accessibilityLabel("帮我想想（AI 助手）")
-
-                Button {
-                    voicePlayer.stop()
-                    composerFocused = false
-                    showVoiceRecorder = true
-                } label: {
-                    composerIcon("mic")
-                }
-                .buttonStyle(.plain)
-                .disabled(composerSending || !pendingImages.isEmpty || pendingVoice != nil)
-                .accessibilityLabel("录制语音消息")
-
-                Button {
-                    Task { await sendComposerContent() }
-                } label: {
-                    if composerSending {
-                        ProgressView()
-                            .tint(.white)
-                            .frame(width: 44, height: 44)
-                    } else {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 16, weight: .semibold))
-                            .frame(width: 44, height: 44)
+                // WhatsApp 式：话筒与发送同位切换。无文字无待发图片显示
+                // 话筒，有内容变发送；发送中/语音投递中保持发送位转圈，
+                // 不闪回话筒误触录音。两者同为 44 圆钮，切换不跳动。
+                if showSendButton {
+                    Button {
+                        Task { await sendComposerContent() }
+                    } label: {
+                        if composerSending || pendingVoice != nil {
+                            ProgressView()
+                                .tint(.white)
+                                .frame(width: 44, height: 44)
+                        } else {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 16, weight: .semibold))
+                                .frame(width: 44, height: 44)
+                        }
                     }
+                    .foregroundStyle(.white)
+                    .background(canSend ? Theme.C.accentBtn : Color(hex: 0xD58A68))
+                    .clipShape(Circle())
+                    .disabled(!canSend || composerSending)
+                    .accessibilityLabel(L10n.string(
+                        !pendingImages.isEmpty
+                            && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "发送图片" : "发送信息"
+                    ))
+                    .transition(.scale.combined(with: .opacity))
+                } else {
+                    Button {
+                        voicePlayer.stop()
+                        composerFocused = false
+                        showVoiceRecorder = true
+                    } label: {
+                        composerIcon("mic")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(composerSending)
+                    .accessibilityLabel("录制语音消息")
+                    .transition(.scale.combined(with: .opacity))
                 }
-                .foregroundStyle(.white)
-                .background(canSend ? Theme.C.accentBtn : Color(hex: 0xD58A68))
-                .clipShape(Circle())
-                .disabled(!canSend || composerSending)
-                .accessibilityLabel(L10n.string(
-                    !pendingImages.isEmpty
-                        && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? "发送图片" : "发送信息"
-                ))
             }
+            .animation(.easeInOut(duration: 0.15), value: showSendButton)
         }
         .padding(.horizontal, Theme.S.screenH)
         .padding(.top, 13)
@@ -1997,13 +1995,14 @@ struct ChatView: View {
             } label: {
                 Label("从相册选择", systemImage: "photo.on.rectangle")
             }
+            .disabled(remainingImageSlots == 0)
             Button {
                 capturedImageDestination = composerVisible ? .letter : .chat
                 Task { await openCamera() }
             } label: {
                 Label("拍照", systemImage: "camera")
             }
-            .disabled(!ChatCameraAccess.isAvailable)
+            .disabled(!ChatCameraAccess.isAvailable || remainingImageSlots == 0)
             if !composerVisible {
                 // 信纸只保留阅后即焚入口：短句直接发，
                 // 想焚毁的进信纸慢慢写。已有普通长信草稿打开时
@@ -2017,6 +2016,16 @@ struct ChatView: View {
                 } label: {
                     Label("阅后即焚的信", systemImage: "flame")
                 }
+                // 「帮我想想」收进加号菜单，输入栏只留加号/输入框/话筒或发送。
+                // 只在聊天出现：阅后即焚信纸禁用 AI，正文不经过第三方。
+                // 无文字走想开口、有草稿走润色，首次 DeepSeek 说明在助手页内。
+                Button {
+                    composerFocused = false
+                    showAssistant = true
+                } label: {
+                    Label("帮我想想", systemImage: "sparkles")
+                }
+                .disabled(composerSending || pendingVoice != nil)
             }
         } label: {
             if preparingImages {
@@ -2026,9 +2035,10 @@ struct ChatView: View {
                 composerIcon("plus")
             }
         }
-        .disabled(composerSending || preparingImages || remainingImageSlots == 0
+        // 图片选满只禁用选图/拍照两项，不挡阅后即焚与帮我想想。
+        .disabled(composerSending || preparingImages
             || (!composerVisible && pendingVoice != nil))
-        .accessibilityLabel(composerVisible ? "插入图片" : "添加图片或写阅后即焚的信")
+        .accessibilityLabel(composerVisible ? "插入图片" : "添加图片、阅后即焚或帮我想想")
     }
 
     private func composerIcon(_ name: String) -> some View {
@@ -2123,6 +2133,16 @@ struct ChatView: View {
             topTrailingRadius: 18,
             style: .continuous
         )
+    }
+
+    /// 话筒/发送切换：有文字（含拼音组字中的草稿）或待发图片显示发送；
+    /// 发送中与语音投递中保持发送位，避免闪回话筒。超长/图片处理中
+    /// 仍显示发送（置灰），不让用户误点录音。
+    private var showSendButton: Bool {
+        composerSending
+            || pendingVoice != nil
+            || !pendingImages.isEmpty
+            || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var canSend: Bool {

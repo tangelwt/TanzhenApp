@@ -27140,6 +27140,52 @@
           }
         }
       }
+    },
+    "添加图片、阅后即焚或帮我想想": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a photo, a burn-after-reading letter, or Help me think"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像、読んだら消える手紙、考えを手伝ってを追加"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진, 읽으면 사라지는 편지, 생각 도와줘 추가"
+          }
+        }
+      }
+    },
+    "信息像聊天：底部输入框直接发短句，也可以发图片和语音。点输入框旁的加号，里面有「帮我想想」AI 助手，帮你润色或想开口——用不用完全由你，首次使用会先征得同意，之后也能撤回。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages work like a chat: send short lines from the box at the bottom, or photos and voice notes. Tap the plus beside the box for the “Help me think” AI assistant, for polishing or finding an opening line — entirely up to you, with consent asked first and revocable anytime."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージはチャットのように使えます。下の入力欄から短い文を送ったり、画像や音声を送ったりできます。入力欄の横のプラスをタップすると「考えを手伝って」AIアシスタントがあり、推敲や最初の一言を手伝います。使うかどうかは自由で、最初に同意を確認し、いつでも撤回できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지는 채팅처럼 사용할 수 있어요. 아래 입력창에서 짧은 문장을 바로 보내거나 사진과 음성을 보낼 수 있습니다. 입력창 옆 더하기를 누르면 '생각 도와줘' AI 도우미가 있어 다듬기나 첫마디를 도와줍니다. 사용할지는 전적으로 당신의 선택이며, 처음에 동의를 묻고 언제든 철회할 수 있어요."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
