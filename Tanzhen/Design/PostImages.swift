@@ -464,8 +464,8 @@ struct FullScreenPostImage: View {
     var body: some View {
         ZStack {
             // 苹果相册式：盖子底色透明（presentationBackground），
-            // 下滑时黑底渐隐透出的是原来的页面，不是盖子底色。
-            Color.black.opacity(isDismissing ? 0 : 1 - dragProgress * 0.85).ignoresSafeArea()
+            // 下滑时暖白底渐隐透出的是原来的页面，不是盖子底色。
+            Theme.C.bg.opacity(isDismissing ? 0 : 1 - dragProgress * 0.85).ignoresSafeArea()
             ZoomableImageView(image: image, zoomScale: $zoomScale)
                 .scaleEffect(1 - dragProgress * 0.18)
                 .offset(dragOffset)
@@ -477,9 +477,13 @@ struct FullScreenPostImage: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.C.text)
                     .frame(width: 44, height: 44)
-                    .background(.white.opacity(0.16), in: Circle())
+                    .background(Theme.C.surface.opacity(0.88), in: Circle())
+                    .overlay {
+                        Circle().stroke(Theme.C.border, lineWidth: 1)
+                    }
+                    .shadow(color: Theme.C.text.opacity(0.08), radius: 6, y: 2)
                     .contentShape(Circle())
             }
             .padding(.leading, 16)
@@ -519,7 +523,11 @@ struct FullScreenPostImage: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 10)
-        .background(.black.opacity(0.45), in: Capsule())
+        .background(Theme.C.surface.opacity(0.92), in: Capsule())
+        .overlay {
+            Capsule().stroke(Theme.C.border, lineWidth: 1)
+        }
+        .shadow(color: Theme.C.text.opacity(0.08), radius: 8, y: 2)
         .padding(.bottom, 18)
     }
 
@@ -527,7 +535,7 @@ struct FullScreenPostImage: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 21, weight: .regular))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.C.text)
                 .frame(width: 64, height: 48)
                 .contentShape(Rectangle())
         }
