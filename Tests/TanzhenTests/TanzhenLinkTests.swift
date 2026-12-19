@@ -181,60 +181,39 @@ final class TanzhenLinkTests: XCTestCase {
         XCTAssertTrue(try QRCodeImageDecoder.payloads(from: data).isEmpty)
     }
 
-    func testLegacyGentleStatusMessagesRemainHidden() {
-        let status = GentleStatusMessage.templates[0]
-        let encoded = GentleStatusMessage.marker + status
-
-        XCTAssertTrue(GentleStatusMessage.isStatusMessage(encoded))
-        XCTAssertTrue(GentleStatusMessage.isStatusMessage(GentleStatusMessage.marker))
-        XCTAssertTrue(GentleStatusMessage.isStatusMessage(status))
-        XCTAssertFalse(GentleStatusMessage.isStatusMessage("普通消息"))
-    }
-
-    func testLegacyGentleStatusMessagesDoNotChangeScrollTarget() {
-        func message(id: String, content: String, createdAt: Double) -> ChatMessage {
+    func testHistoricalGentleNoteMessagesCountAsOrdinaryUnread() {
+        // 轻轻说明功能已删除：历史标记消息、与旧模板同文的普通文字、
+        // 说明文字撞旧模板的图文消息，一律按普通消息计未读，
+        // 也能成为已读水位的最新对方消息（不再隐藏/过滤）。
+        func message(
+            id: String, content: String, createdAt: Double,
+            kindRaw: String = ChatMessageKind.text.rawValue
+        ) -> ChatMessage {
             ChatMessage(
-                id: id,
-                senderId: 1,
-                recipientId: 2,
-                content: content,
-                createdAt: createdAt,
-                kindRaw: ChatMessageKind.text.rawValue,
-                images: [],
+                id: id, senderId: 2, recipientId: 1, content: content,
+                createdAt: createdAt, kindRaw: kindRaw,
+                images: kindRaw == ChatMessageKind.image.rawValue
+                    ? [ChatImageAttachment(id: "img-1")] : [],
                 voice: nil
             )
         }
-
-        let status = GentleStatusMessage.templates[1]
         let messages = [
-            message(id: "status", content: GentleStatusMessage.marker + status, createdAt: 1),
-            message(id: "ordinary", content: "普通消息", createdAt: 2),
-            message(id: "clear", content: GentleStatusMessage.marker, createdAt: 3),
+            message(id: "legacy", content: "【轻轻说明】我更喜欢文字沟通", createdAt: 10),
+            message(id: "template-text", content: "我回消息比较慢，不代表不想聊", createdAt: 20),
+            message(
+                id: "template-caption", content: "我更喜欢文字沟通", createdAt: 30,
+                kindRaw: ChatMessageKind.image.rawValue
+            ),
         ]
         XCTAssertEqual(
-            GentleStatusMessage.latestVisibleMessageID(in: messages),
-            "ordinary",
-            "轻轻说明和清空说明都不应改变聊天消息的滚动目标"
+            UnreadCounter.unreadCount(
+                messages: messages, ownerID: 1, watermark: nil, baseline: 0
+            ),
+            3
         )
-    }
-
-    func testChatScrollTargetIsAlwaysLatestVisibleMessage() {
-        // 进来、发完、新消息到、从信纸返回都滚到最新可见消息：
-        // 滚动目标恒为最后一条非轻轻说明消息，空会话无目标。
-        func message(id: String, createdAt: Double) -> ChatMessage {
-            ChatMessage(
-                id: id, senderId: 1, recipientId: 2, content: "消息",
-                createdAt: createdAt, kindRaw: ChatMessageKind.text.rawValue,
-                images: [], voice: nil
-            )
-        }
-        XCTAssertNil(GentleStatusMessage.latestVisibleMessageID(in: []))
         XCTAssertEqual(
-            GentleStatusMessage.latestVisibleMessageID(in: [
-                message(id: "old", createdAt: 1),
-                message(id: "latest", createdAt: 2),
-            ]),
-            "latest"
+            UnreadCounter.latestIncoming(messages: messages, ownerID: 1),
+            UnreadWatermark(createdAt: 30, messageID: "template-caption")
         )
     }
 
@@ -251,7 +230,7 @@ final class TanzhenLinkTests: XCTestCase {
                 burnPlaceholderRaw: burnPlaceholderRaw
             )
         }
-        let status = GentleStatusMessage.marker + GentleStatusMessage.templates[0]
+        let status = "【轻轻说明】我回消息比较慢，不代表不想聊"
         let messages = [
             message(id: "before-baseline", senderId: 2, createdAt: 50),
             message(id: "mine", senderId: 1, createdAt: 200),
@@ -264,9 +243,9 @@ final class TanzhenLinkTests: XCTestCase {
             message(id: "unread-1", senderId: 2, createdAt: 250),
             message(id: "unread-2", senderId: 2, createdAt: 250),
         ]
-        // 基线 100：基线前历史不算；自己发的、轻轻说明、灰烬占位不算；
-        // 密封阅后即焚算未读。水位在 read（240）时剩 sealed 之前已读？
-        // sealed 在水位之前不算，只剩 250 的两条。
+        // 基线 100：基线前历史不算；自己发的、灰烬占位不算；
+        // 历史轻轻说明标记消息按普通文字算未读（在水位之前时已被读掉）。
+        // 密封阅后即焚算未读。水位在 read（240）时只剩 250 的两条。
         XCTAssertEqual(
             UnreadCounter.unreadCount(
                 messages: messages, ownerID: 1,
@@ -275,12 +254,12 @@ final class TanzhenLinkTests: XCTestCase {
             ),
             2
         )
-        // 无水位：sealed + read + 两条 250 = 4。
+        // 无水位：历史轻轻说明 + sealed + read + 两条 250 = 5。
         XCTAssertEqual(
             UnreadCounter.unreadCount(
                 messages: messages, ownerID: 1, watermark: nil, baseline: 100
             ),
-            4
+            5
         )
         // 同毫秒按 id 分界：水位 unread-1 时只剩 unread-2。
         XCTAssertEqual(
@@ -465,20 +444,6 @@ final class TanzhenLinkTests: XCTestCase {
         XCTAssertEqual(BlockedUsersStore.ids(for: 11, in: data), [21])
     }
 
-    func testGentleStatusStateDecodesSavedValueAndClearedValue() throws {
-        let saved = try JSONDecoder().decode(
-            GentleStatusState.self,
-            from: Data("{\"gentleStatus\":\"我更喜欢文字沟通\"}".utf8)
-        )
-        let cleared = try JSONDecoder().decode(
-            GentleStatusState.self,
-            from: Data("{\"gentleStatus\":null}".utf8)
-        )
-
-        XCTAssertEqual(saved.gentleStatus, "我更喜欢文字沟通")
-        XCTAssertNil(cleared.gentleStatus)
-    }
-
     func testVisibilityUsesPublishedEditingLabels() {
         XCTAssertEqual(Visibility.public.label, L10n.string("公开到遇见"))
         XCTAssertEqual(Visibility.companions.label, L10n.string("仅同频的人可见"))
@@ -492,7 +457,6 @@ final class TanzhenLinkTests: XCTestCase {
 
         XCTAssertEqual(L10n.string("遇见", bundle: englishBundle), "Meet")
         XCTAssertEqual(L10n.string("同频", bundle: englishBundle), "Connections")
-        XCTAssertEqual(L10n.string("轻轻说明", bundle: englishBundle), "Gentle Note")
         XCTAssertEqual(L10n.string("认识卡", bundle: englishBundle), "Profile Card")
         XCTAssertEqual(L10n.string("探真", bundle: englishBundle), "TalkZen")
     }

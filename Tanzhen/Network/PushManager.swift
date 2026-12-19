@@ -549,7 +549,7 @@ struct UnreadWatermark: Equatable {
 }
 
 enum UnreadCounter {
-    /// 未读 = 对方发的、非轻轻说明、非灰烬占位、晚于升级基线与已读水位的消息。
+    /// 未读 = 对方发的、非灰烬占位、晚于升级基线与已读水位的消息。
     /// 密封的阅后即焚信算未读（还没打开）；焚毁占位不算。
     static func unreadCount(
         messages: [ChatMessage],
@@ -560,7 +560,6 @@ enum UnreadCounter {
         messages.filter { message in
             guard message.senderId != ownerID,
                   !message.isBurnPlaceholder,
-                  !GentleStatusMessage.isStatusMessage(message.content),
                   message.createdAt > baseline else { return false }
             guard let watermark else { return true }
             return message.createdAt > watermark.createdAt
@@ -573,7 +572,6 @@ enum UnreadCounter {
             .filter {
                 $0.senderId != ownerID
                     && !$0.isBurnPlaceholder
-                    && !GentleStatusMessage.isStatusMessage($0.content)
             }
             .max {
                 $0.createdAt < $1.createdAt

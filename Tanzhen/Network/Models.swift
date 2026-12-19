@@ -921,7 +921,6 @@ struct Me: Codable, Equatable {
     /// 新版注册资料。都做成可选字段，以便老服务升级期间仍可正常登录。
     let nickname: String?
     let avatarId: String?
-    let gentleStatus: String?
     let ageRange: String?
     let connectionIntent: String?
     let pace: String?
@@ -1649,11 +1648,6 @@ struct ConversationList: Decodable {
 
 struct MessageList: Decodable {
     let messages: [ChatMessage]
-}
-
-/// 已同频的人当前公开给所有同频关系的唯一轻轻说明。
-struct GentleStatusState: Decodable, Equatable {
-    let gentleStatus: String?
 }
 
 struct SentMessage: Decodable {
