@@ -439,7 +439,7 @@ private struct SharedMomentMediaScreen: View {
 
 /// 苹果相册式全屏看图：双指捏合/双击缩放（UIScrollView 原生逻辑）、
 /// 放大后拖动平移、下滑跟手缩小关闭（背景渐隐、松手关闭或回弹）、
-/// 左上返回箭头、底部工具栏分享/收藏/删除（按场景传入，nil 则不显示）。
+/// 无返回按钮，下滑关闭；底部工具栏分享/收藏/删除（按场景传入，nil 则不显示）。
 /// 阅后即焚图片调用方不传分享/收藏/删除，保持原禁令。
 struct FullScreenPostImage: View {
     let image: UIImage
@@ -471,26 +471,10 @@ struct FullScreenPostImage: View {
                 .offset(dragOffset)
                 .opacity(isDismissing ? 0 : 1)
                 .simultaneousGesture(dismissDrag)
+                // 无可见返回按钮；VoiceOver 仍可通过自定义操作关闭。
+                .accessibilityAction(named: Text(L10n.string("关闭图片"))) { dismiss() }
         }
         .presentationBackground(.clear)
-        .overlay(alignment: .topLeading) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.C.text)
-                    .frame(width: 44, height: 44)
-                    .background(Theme.C.surface.opacity(0.88), in: Circle())
-                    .overlay {
-                        Circle().stroke(Theme.C.border, lineWidth: 1)
-                    }
-                    .shadow(color: Theme.C.text.opacity(0.08), radius: 6, y: 2)
-                    .contentShape(Circle())
-            }
-            .padding(.leading, 16)
-            .padding(.top, 8)
-            .opacity(isDismissing ? 0 : 1 - dragProgress)
-            .accessibilityLabel("返回")
-        }
         .overlay(alignment: .bottom) {
             if (allowsShare && onShare != nil) || isFavorite != nil || onDelete != nil {
                 bottomBar.opacity(isDismissing ? 0 : 1 - dragProgress)
