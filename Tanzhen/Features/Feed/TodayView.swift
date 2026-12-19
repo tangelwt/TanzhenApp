@@ -60,7 +60,7 @@ struct TodayView: View {
                 PostDetailView(postId: id)
             }
             .sheet(isPresented: $composing) {
-                ComposeView(defaultMood: session.todayMood) {
+                ComposeView {
                     Task { await vm.load() }
                 }
             }

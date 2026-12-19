@@ -21654,25 +21654,25 @@
         }
       }
     },
-    "你写下的内容——片刻和回应正文、标签、发布时间，以及你主动发布的图片和视频。": {
+    "你写下的内容——片刻和回应正文、发布时间，以及你主动发布的图片和视频。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "What you have written — the text of your moments and responses, tags, posting times, and the photos and videos you chose to post."
+            "value": "What you have written — the text of your moments and responses, posting times, and the photos and videos you chose to post."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "あなたが書いた内容——ひとときと返信の本文、タグ、投稿日時、そして自分で投稿した写真と動画です。"
+            "value": "あなたが書いた内容——ひとときと返信の本文、投稿日時、そして自分で投稿した写真と動画です。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "당신이 쓴 내용 — 순간과 답글의 본문, 태그, 게시 시간, 그리고 직접 올린 사진과 동영상입니다."
+            "value": "당신이 쓴 내용 — 순간과 답글의 본문, 게시 시간, 그리고 직접 올린 사진과 동영상입니다."
           }
         }
       }

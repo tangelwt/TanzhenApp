@@ -80,7 +80,7 @@ struct MeetView: View {
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $composing) {
-                ComposeView(defaultMood: nil) {
+                ComposeView {
                     Task { await reload() }
                 }
             }

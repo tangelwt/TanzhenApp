@@ -3,12 +3,10 @@ import PhotosUI
 import UIKit
 
 struct ComposeView: View {
-    let defaultMood: String?
     var onPosted: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
-    @State private var mood: String?
     @State private var visibility: Visibility = .public
     @State private var guestVisible = false
     @State private var busy = false
@@ -24,8 +22,6 @@ struct ComposeView: View {
     @State private var videoStage: String?
     @State private var videoProgress: Double = 0
     @FocusState private var focused: Bool
-
-    private let tags = ["情绪", "成长", "心情", "生活"]
 
     var body: some View {
         NavigationStack {
@@ -45,7 +41,6 @@ struct ComposeView: View {
                 }
         }
         .onAppear {
-            mood = defaultMood
             focused = true
         }
         .onChange(of: selectedPhotoItems) { _, items in
@@ -89,23 +84,6 @@ struct ComposeView: View {
                                     .allowsHitTesting(false)
                             }
                         }
-
-                    FlowRow(spacing: Theme.S.sm) {
-                        ForEach(tags, id: \.self) { t in
-                            Button {
-                                mood = (mood == t) ? nil : t
-                            } label: {
-                                Text("# \(L10n.string(t))")
-                                    .font(Theme.F.caption)
-                                    .foregroundStyle(mood == t ? Theme.C.text : Theme.C.textMuted)
-                                    .padding(.vertical, 6)
-                                    .padding(.horizontal, 12)
-                                    .background(mood == t ? Theme.moodColor(for: t) : Theme.C.surfaceMuted)
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
 
                     VStack(alignment: .leading, spacing: Theme.S.sm) {
                         PhotosPicker(selection: $selectedPhotoItems, maxSelectionCount: 4, matching: .images) {
@@ -385,7 +363,7 @@ struct ComposeView: View {
             } else {
                 _ = try await API.shared.createPost(
                     content: content,
-                    mood: mood,
+                    mood: nil,
                     visibility: visibility,
                     imageIDs: imageIDs,
                     guestVisible: guestVisible
@@ -424,7 +402,7 @@ struct ComposeView: View {
         videoProgress = 0
         _ = try await API.shared.createPostWithVideo(
             content: content,
-            mood: mood,
+            mood: nil,
             visibility: visibility,
             imageIDs: imageIDs,
             guestVisible: guestVisible,
