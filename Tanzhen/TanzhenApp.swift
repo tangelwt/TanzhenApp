@@ -186,6 +186,13 @@ final class Session: ObservableObject {
         publishBlockedUsers()
     }
 
+    /// 重新成为同频后解除本次会话临时隐藏（结束同频时藏的），
+    /// 否则同一次运行里接受了邀请也看不见对方。持久化拉黑不受影响。
+    func unhideUser(_ userID: Int) {
+        guard sessionHiddenUserIDs.remove(userID) != nil else { return }
+        publishBlockedUsers()
+    }
+
     /// 拉黑接口成功后的统一收尾（三条路径都经 API.block 到这里）：
     /// 持久化名单（按账号）+ 清会话/草稿/快照 + 红点口径同步。
     /// 片刻详情/认识卡路径还会自己清带 publicID 的快照文件，
@@ -206,8 +213,7 @@ final class Session: ObservableObject {
         publishBlockedUsers()
         AppBadgeCenter.shared.applyBlockedIDs(locallyBlockedUserIDs, ownerID: ownerID)
         Task {
-            LetterDraftStore.clear(ownerID: ownerID, peerID: userID)
-            await ChatLocalStore.shared.removeConversation(ownerID: ownerID, peerID: userID)
+            await ConversationClearer.clear(ownerID: ownerID, peerID: userID)
             await ContentSnapshotStore.shared.removeUser(
                 ownerID: ownerID,
                 userID: userID,

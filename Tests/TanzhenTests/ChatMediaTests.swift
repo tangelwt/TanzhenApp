@@ -541,6 +541,46 @@ final class ChatMediaTests: XCTestCase {
         XCTAssertEqual(cleared.first(where: { $0.profile.id == 30 })?.lastMessage?.id, "older")
     }
 
+    func testRemoveConversationClearsHistoryAndOldMessagesDoNotRevive() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ChatLocalStore(rootURL: root)
+        let old = ChatMessage(
+            id: "old-1", senderId: 2, recipientId: 1, content: "旧消息",
+            createdAt: 1_700_000_000_000, kindRaw: "text", images: [], voice: nil
+        )
+        try await store.save(old, ownerID: 1, peerID: 2)
+        let peerIDsBefore = await store.peerIDs(ownerID: 1)
+        XCTAssertEqual(peerIDsBefore, [2])
+
+        await store.removeConversation(ownerID: 1, peerID: 2)
+        let afterClear = try await store.messages(ownerID: 1, peerID: 2)
+        XCTAssertTrue(afterClear.isEmpty)
+        let peerIDsAfter = await store.peerIDs(ownerID: 1)
+        XCTAssertTrue(peerIDsAfter.isEmpty)
+
+        // 清除时刻之前的残留中继再同步到也不写回。
+        try await store.save(old, ownerID: 1, peerID: 2)
+        let afterReviveAttempt = try await store.messages(ownerID: 1, peerID: 2)
+        XCTAssertTrue(afterReviveAttempt.isEmpty)
+
+        // 重新同频后的新消息正常进来，从零开始。
+        let fresh = ChatMessage(
+            id: "new-1", senderId: 2, recipientId: 1, content: "新消息",
+            createdAt: Date().timeIntervalSince1970 * 1_000 + 60_000,
+            kindRaw: "text", images: [], voice: nil
+        )
+        try await store.save(fresh, ownerID: 1, peerID: 2)
+        let afterFresh = try await store.messages(ownerID: 1, peerID: 2)
+        XCTAssertEqual(afterFresh.map(\.id), ["new-1"])
+
+        // 其他账号的同名会话不受墓碑影响（按账号隔离）。
+        try await store.save(old, ownerID: 9, peerID: 2)
+        let otherAccount = try await store.messages(ownerID: 9, peerID: 2)
+        XCTAssertEqual(otherAccount.map(\.id), ["old-1"])
+    }
+
     private func decode(_ json: String) throws -> ChatMessage {
         try JSONDecoder().decode(ChatMessage.self, from: Data(json.utf8))
     }

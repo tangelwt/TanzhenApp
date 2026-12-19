@@ -37,7 +37,7 @@ struct PublicProfileView: View {
             case .report: L10n.string("举报是匿名的。我们会人工查看 ta 的认识卡和公开资料。")
             case .block: L10n.string("拉黑后，你们看不到彼此的公开片刻，也不能继续发送消息。")
             case .withdraw: nil
-            case .endCompanionship: L10n.string("结束同频会删除这段信息。")
+            case .endCompanionship: L10n.string("你的聊天记录将被清除，对方手机上的记录保留。")
             }
         }
     }
@@ -428,6 +428,7 @@ struct PublicProfileView: View {
             Task {
                 await updateRelationship(message: "你们成为同频了") {
                     try await API.shared.acceptCompanion(userId: id)
+                    session.unhideUser(id)
                 }
             }
         }
@@ -534,6 +535,11 @@ struct PublicProfileView: View {
         case .endCompanionship:
             await updateRelationship(message: nil) {
                 try await API.shared.removeCompanion(userId: id)
+                // 只清主动结束一方的本机记录，对方手机上的保留；
+                // 重新同频后主动方从零开始。
+                if let ownerID = session.me?.id {
+                    await ConversationClearer.clear(ownerID: ownerID, peerID: id)
+                }
             }
         }
     }

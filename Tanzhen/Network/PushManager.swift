@@ -771,6 +771,20 @@ final class AppBadgeCenter: ObservableObject {
         }
     }
 
+    /// 会话被清除（主动结束同频/拉黑）：摘掉该对方未读与水位，
+    /// 红点立即消失，在途旧刷新不得复活。
+    func forgetPeer(_ peerID: Int, ownerID: Int) {
+        guard self.ownerID == ownerID else { return }
+        gate.noteLocalMutation()
+        var watermarks = loadWatermarks(ownerID: ownerID)
+        if watermarks.removeValue(forKey: peerID) != nil {
+            saveWatermarks(watermarks, ownerID: ownerID)
+        }
+        if unreadByPeer.removeValue(forKey: peerID) != nil {
+            applyBadge()
+        }
+    }
+
     func clearForSignOut() {
         ownerID = nil
         blockedIDs = []

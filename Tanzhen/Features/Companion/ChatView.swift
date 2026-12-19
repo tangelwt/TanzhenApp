@@ -410,7 +410,7 @@ struct ChatView: View {
             Button("不再同频", role: .destructive) { Task { await endCompanion() } }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("你们的信息会一并清除。")
+            Text("你的聊天记录将被清除，对方手机上的记录保留。")
         }
         .confirmationDialog("拉黑这个人？", isPresented: $showBlockConfirm, titleVisibility: .visible) {
             Button("拉黑", role: .destructive) { Task { await block() } }
@@ -2601,16 +2601,8 @@ struct ChatView: View {
             letterDraftSuppressed = true
             letterDraftSaveTask?.cancel()
             if let ownerID = session.me?.id {
-                LetterDraftStore.clear(ownerID: ownerID, peerID: profile.id)
-                await ChatLocalStore.shared.removeConversation(ownerID: ownerID, peerID: profile.id)
-                TanzhenDeletionBroadcast.chatMessageDeleted(
-                    ownerID: ownerID, peerID: profile.id, messageID: ""
-                )
-                await ContentSnapshotStore.shared.removeUser(
-                    ownerID: ownerID,
-                    userID: profile.id,
-                    publicID: profile.publicId
-                )
+                // 只清主动结束一方的本机记录，对方手机上的保留。
+                await ConversationClearer.clear(ownerID: ownerID, peerID: profile.id)
             }
             session.markUserBlocked(profile.id)
             await AppBadgeCenter.shared.refreshUnread()
@@ -2626,11 +2618,7 @@ struct ChatView: View {
             letterDraftSuppressed = true
             letterDraftSaveTask?.cancel()
             if let ownerID = session.me?.id {
-                LetterDraftStore.clear(ownerID: ownerID, peerID: profile.id)
-                await ChatLocalStore.shared.removeConversation(ownerID: ownerID, peerID: profile.id)
-                TanzhenDeletionBroadcast.chatMessageDeleted(
-                    ownerID: ownerID, peerID: profile.id, messageID: ""
-                )
+                await ConversationClearer.clear(ownerID: ownerID, peerID: profile.id)
             }
             await AppBadgeCenter.shared.refreshUnread()
             dismiss()

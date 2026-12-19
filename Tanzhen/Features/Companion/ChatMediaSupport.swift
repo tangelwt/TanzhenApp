@@ -409,6 +409,9 @@ actor ChatLocalStore {
         peerID: Int,
         media: [String: Data] = [:]
     ) throws {
+        // 已清除会话的墓碑：清除时刻之前的旧消息（在途投递/中继残留）
+        // 不得写回，重新同频后只有新消息能进来。
+        if isCleared(message, ownerID: ownerID, peerID: peerID) { return }
         let directory = conversationURL(ownerID: ownerID, peerID: peerID)
         try createProtectedDirectory(directory)
         let mediaDirectory = directory.appendingPathComponent("media", isDirectory: true)
@@ -561,6 +564,9 @@ actor ChatLocalStore {
         ownerID: Int,
         peerID: Int
     ) throws -> (placeholder: ChatMessage, removedAttachmentIDs: [String]) {
+        if isCleared(message, ownerID: ownerID, peerID: peerID) {
+            return (message.burnPlaceholderMessage(placeholder, burnedAt: burnedAt), [])
+        }
         var stored = try messages(ownerID: ownerID, peerID: peerID)
         let existing = stored.first { $0.id == message.id }
         // 以本机存着的版本为准收集附件：它才对应磁盘上的文件。
@@ -602,8 +608,50 @@ actor ChatLocalStore {
         throw APIError.server("这个文件只保存在原来的手机上")
     }
 
-    func removeConversation(ownerID: Int, peerID: Int) {
+    func peerIDs(ownerID: Int) -> [Int] {
+        let accountURL = accountURL(ownerID: ownerID)
+        guard let peers = try? FileManager.default.contentsOfDirectory(
+            at: accountURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+        return peers.compactMap { Int($0.lastPathComponent) }.filter { $0 > 0 }
+    }
+
+    /// 清除与对方的全部本机记录（消息/媒体/资料），并记墓碑：
+    /// 清除时刻之前的消息之后再同步到也不写回，重新同频从零开始。
+    /// 返回被删附件 id，调用方据此清图片内存缓存。
+    @discardableResult
+    func removeConversation(ownerID: Int, peerID: Int) -> [String] {
+        let stored = (try? messages(ownerID: ownerID, peerID: peerID)) ?? []
+        let attachmentIDs = stored.flatMap { attachmentIDs(of: $0).map(\.id) }
+        let latest = stored.map(\.createdAt).max() ?? 0
+        var cleared = clearedAtByPeer(ownerID: ownerID)
+        cleared[String(peerID)] = max(
+            cleared[String(peerID)] ?? 0,
+            max(Date().timeIntervalSince1970 * 1_000, latest)
+        )
+        try? createProtectedDirectory(accountURL(ownerID: ownerID))
+        try? encoder.encode(cleared).write(
+            to: clearedURL(ownerID: ownerID),
+            options: [.atomic, .completeFileProtectionUnlessOpen]
+        )
         try? FileManager.default.removeItem(at: conversationURL(ownerID: ownerID, peerID: peerID))
+        return attachmentIDs
+    }
+
+    func isCleared(_ message: ChatMessage, ownerID: Int, peerID: Int) -> Bool {
+        guard let clearedAt = clearedAtByPeer(ownerID: ownerID)[String(peerID)] else { return false }
+        return message.createdAt <= clearedAt
+    }
+
+    private func clearedURL(ownerID: Int) -> URL {
+        accountURL(ownerID: ownerID).appendingPathComponent("cleared.json")
+    }
+
+    private func clearedAtByPeer(ownerID: Int) -> [String: Double] {
+        guard let data = try? Data(contentsOf: clearedURL(ownerID: ownerID)) else { return [:] }
+        return (try? decoder.decode([String: Double].self, from: data)) ?? [:]
     }
 
     func removeAccount(ownerID: Int) {
@@ -684,6 +732,34 @@ actor ChatLocalStore {
     }
 }
 
+/// 主动结束同频/拉黑的统一清会话收尾（只清本机，被结束方保留记录）：
+/// 草稿 + 本机记录（含墓碑）+ 图片缓存 + 列表广播 + 未读摘除。
+@MainActor
+enum ConversationClearer {
+    /// 官方账号「慢客厅」走特殊通道（意见反馈无需同频），
+    /// 不在同频名单里也不能被清掉。users.id=33。
+    static let officialPeerID = 33
+
+    static func clear(ownerID: Int, peerID: Int) async {
+        guard ownerID > 0, peerID > 0, peerID != officialPeerID else { return }
+        LetterDraftStore.clear(ownerID: ownerID, peerID: peerID)
+        let attachmentIDs = await ChatLocalStore.shared.removeConversation(
+            ownerID: ownerID,
+            peerID: peerID
+        )
+        ChatImageLoader.evictCachedImages(
+            ownerID: ownerID,
+            peerID: peerID,
+            attachmentIDs: attachmentIDs
+        )
+        TanzhenDeletionBroadcast.chatMessageDeleted(
+            ownerID: ownerID, peerID: peerID, messageID: ""
+        )
+        AppBadgeCenter.shared.forgetPeer(peerID, ownerID: ownerID)
+    }
+
+}
+
 /// 先把中转消息和媒体完整落到本机，再通知服务器立即清除对应内存。
 actor ChatInbox {
     static let shared = ChatInbox()
@@ -745,6 +821,18 @@ actor ChatInbox {
             try requireCurrentToken(expectedToken)
             let messagePeerID = message.senderId == ownerID ? message.recipientId : message.senderId
             if let peerID, messagePeerID != peerID { continue }
+
+            // 关系已结束并清过记录：清除时刻之前的残留中继不落盘，
+            // 直接确认让服务端删副本，重新同频也不复活旧消息。
+            if await ChatLocalStore.shared.isCleared(message, ownerID: ownerID, peerID: messagePeerID) {
+                if message.isBurnAfterRead, message.senderId != ownerID {
+                    try? await API.shared.burnMessages(from: messagePeerID, ids: [message.id])
+                } else if !message.isBurnAfterRead {
+                    try? await API.shared.acknowledgeMessages(from: messagePeerID, ids: [message.id])
+                }
+                try requireCurrentToken(expectedToken)
+                continue
+            }
 
             // 阅后即焚与现有 ack 时序的兼容（重要）：
             // 普通信落盘后立即 ack，服务端随即删中继副本；

@@ -449,6 +449,7 @@ final class CompanionVM: ObservableObject {
         do {
             if acceptedProfile != nil {
                 try await API.shared.acceptCompanion(userId: userId)
+                Session.current?.unhideUser(userId)
             } else {
                 try await API.shared.cancelCompanionInvitation(userId: userId)
             }
